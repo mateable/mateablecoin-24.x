@@ -10,6 +10,7 @@
 #include <util/system.h>
 
 #include <array>
+#include <cassert>
 #include <unordered_map>
 
 #include <boost/algorithm/string.hpp>
@@ -139,6 +140,39 @@ static bool IsBlockOfAlgo(const CBlockIndex* pindex, int algo, const Consensus::
 }
 
 namespace {
+// Local copy of CBlockIndex::GetAncestor()'s skip-list walk. multialgo.cpp is
+// part of libmateable_consensus, which mateable-tx and mateable-util link
+// without chain.cpp, so calling CBlockIndex::GetAncestor() here leaves those
+// tools with an undefined reference. Same algorithm, same result.
+int InvertLowestOne(int n) { return n & (n - 1); }
+int GetSkipHeight(int height)
+{
+    if (height < 2) return 0;
+    return (height & 1) ? InvertLowestOne(InvertLowestOne(height - 1)) + 1 : InvertLowestOne(height);
+}
+const CBlockIndex* AncestorAtHeight(const CBlockIndex* pindex, int height)
+{
+    if (!pindex || height > pindex->nHeight || height < 0) return nullptr;
+    const CBlockIndex* pindexWalk = pindex;
+    int heightWalk = pindex->nHeight;
+    while (heightWalk > height) {
+        int heightSkip = GetSkipHeight(heightWalk);
+        int heightSkipPrev = GetSkipHeight(heightWalk - 1);
+        if (pindexWalk->pskip != nullptr &&
+            (heightSkip == height ||
+             (heightSkip > height && !(heightSkipPrev < heightSkip - 2 &&
+                                       heightSkipPrev >= height)))) {
+            pindexWalk = pindexWalk->pskip;
+            heightWalk = heightSkip;
+        } else {
+            assert(pindexWalk->pprev);
+            pindexWalk = pindexWalk->pprev;
+            heightWalk--;
+        }
+    }
+    return pindexWalk;
+}
+
 struct AlgoCacheHasher {
     size_t operator()(const uint256& hash) const { return ReadLE64(hash.begin()); }
 };
@@ -148,7 +182,7 @@ struct AlgoCacheHasher {
 // rarely mined (balloon, ghostrider) makes every lookup walk back through the
 // whole chain, and GetBlockProof() does that lookup for every algo on every
 // header, so header sync and catch-up slow to ~100+ ms per header. Results
-// are stored by hash and resolved with GetAncestor(), so no pointers are kept
+// are stored by hash and resolved with a skip-list ancestor walk, so no pointers are kept
 // and the answer is always identical to the uncached walk.
 constexpr size_t ALGO_CACHE_MAX_ENTRIES = 100000;
 Mutex g_algo_cache_mutex;
@@ -179,7 +213,7 @@ const CBlockIndex* GetLastBlockIndexForAlgo(const CBlockIndex* pindex, int algo,
         if (pindex->phashBlock) {
             auto it = cache.find(pindex->GetBlockHash());
             if (it != cache.end()) {
-                result = it->second < 0 ? nullptr : pindex->GetAncestor(it->second);
+                result = it->second < 0 ? nullptr : AncestorAtHeight(pindex, it->second);
                 break;
             }
         }
