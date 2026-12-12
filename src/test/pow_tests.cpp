@@ -244,6 +244,40 @@ BOOST_AUTO_TEST_CASE(last_block_index_for_algo_cache)
     CheckAlgoLookupMatchesNaive(*CreateChainParams(*m_node.args, CBaseChainParams::TESTNET));
 }
 
+BOOST_AUTO_TEST_CASE(multialgo_easier_steps_fast_matches_naive)
+{
+    // The fast retarget loop must be bit-for-bit identical to the original
+    // {bn *= 100+adj; bn /= 100;} loop, including modulo-2^256 wrap-around,
+    // for any start value, step count and memo access order.
+    auto rand256 = []() -> arith_uint256 {
+        arith_uint256 r = UintToArith256(InsecureRand256());
+        switch (InsecureRandRange(4)) {
+        case 0: return r >> 20;          // ~powLimit-sized (typical)
+        case 1: return r;                // huge: wraps almost immediately
+        case 2: return r >> 200;         // small
+        default: return arith_uint256(InsecureRandRange(30)); // tiny incl. fixed points
+        }
+    };
+    for (int adj : {4, 0, 1, 8}) {
+        for (int t = 0; t < 120; t++) {
+            const arith_uint256 start = rand256();
+            const int steps = InsecureRandRange(2500);
+            BOOST_CHECK(MultiAlgoEasierStepsFast(start, adj, steps) == MultiAlgoEasierStepsNaive(start, adj, steps));
+        }
+        // long gaps like real rarely-mined algos (thousands of steps, many wraps)
+        for (int t = 0; t < 4; t++) {
+            const arith_uint256 start = rand256();
+            const int steps = 15000 + InsecureRandRange(10000);
+            BOOST_CHECK(MultiAlgoEasierStepsFast(start, adj, steps) == MultiAlgoEasierStepsNaive(start, adj, steps));
+        }
+        // memo continuation: increasing, repeated and decreasing step counts on the same start
+        const arith_uint256 start = rand256() >> 20;
+        for (int steps : {10, 11, 500, 499, 1500, 3, 1500, 2600, 0}) {
+            BOOST_CHECK(MultiAlgoEasierStepsFast(start, adj, steps) == MultiAlgoEasierStepsNaive(start, adj, steps));
+        }
+    }
+}
+
 BOOST_AUTO_TEST_CASE(ChainParams_MAIN_sanity)
 {
     sanity_check_chainparams(*m_node.args, CBaseChainParams::MAIN);
