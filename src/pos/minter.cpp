@@ -479,6 +479,14 @@ bool SelectCoinsForStaking(wallet::CWallet* wallet, CAmount nTargetValue, std::s
 
     for (const auto& output : vCoins) {
         const auto& txout = output.txout;
+        // A stake must spend a coin that is already in a block (CheckKernel looks
+        // it up in the UTXO set). Skip unconfirmed wallet coins (e.g. our own
+        // change still in the mempool) instead of letting CheckKernel reject
+        // them and log "ERROR: CheckKernel: prevout not found" every round.
+        if (output.depth < 1) {
+            LogPrint(BCLog::POS, "not using %s: unconfirmed\n", txout.ToString());
+            continue;
+        }
         int input_age = GetTime() - output.time;
         if (input_age < params.nStakeMinAge || input_age > params.nStakeMaxAge) {
             LogPrint(BCLog::POS, "not using %s: age params not met\n", txout.ToString());
