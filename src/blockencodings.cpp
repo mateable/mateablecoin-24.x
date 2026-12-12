@@ -174,7 +174,7 @@ bool PartiallyDownloadedBlock::IsTxAvailable(size_t index) const {
     return txn_available[index] != nullptr;
 }
 
-ReadStatus PartiallyDownloadedBlock::FillBlock(CBlock& block, const std::vector<CTransactionRef>& vtx_missing) {
+ReadStatus PartiallyDownloadedBlock::FillBlock(CBlock& block, const std::vector<CTransactionRef>& vtx_missing, bool segwit_active) {
     if (header.IsNull()) return READ_STATUS_INVALID;
     uint256 hash = header.GetHash();
     block = header;
@@ -208,6 +208,13 @@ ReadStatus PartiallyDownloadedBlock::FillBlock(CBlock& block, const std::vector<
             return READ_STATUS_FAILED; // Possible Short ID collision
         return READ_STATUS_CHECKBLOCK_FAILED;
     }
+
+    // CVE-2025-62859: detect witness malleation here, before the caller treats
+    // the block as successfully reconstructed and clears its download state;
+    // otherwise a malleated block made us wait up to 10 minutes on the same
+    // peer. Report it like a short-ID collision so we fall back / try others.
+    if (IsBlockWitnessMalleated(block, segwit_active))
+        return READ_STATUS_FAILED;
 
     LogPrint(BCLog::CMPCTBLOCK, "Successfully reconstructed block %s with %lu txn prefilled, %lu txn from mempool (incl at least %lu from extra pool) and %lu txn requested\n", hash.ToString(), prefilled_count, mempool_count, extra_count, vtx_missing.size());
     if (vtx_missing.size() < 5) {

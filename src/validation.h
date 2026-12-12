@@ -331,6 +331,10 @@ public:
 /** Context-independent validity checks */
 bool CheckBlock(const CBlock& block, BlockValidationState& state, const Consensus::Params& consensusParams, bool fCheckPOW = true, bool fCheckMerkleRoot = true);
 
+/** Whether a fully reconstructed block's witness data does not match its witness commitment
+ *  (or carries witness data without a commitment). Same rules as ContextualCheckBlock. */
+bool IsBlockWitnessMalleated(const CBlock& block, bool expect_witness_commitment);
+
 /** Check a block is completely valid from start to finish (only works on top of our current best block) */
 bool TestBlockValidity(BlockValidationState& state,
                        const CChainParams& chainparams,

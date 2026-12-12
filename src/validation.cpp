@@ -3732,6 +3732,30 @@ static bool ContextualCheckBlockHeader(const CBlockHeader& block, BlockValidatio
  *  in ConnectBlock().
  *  Note that -reindex-chainstate skips the validation that happens here!
  */
+bool IsBlockWitnessMalleated(const CBlock& block, bool expect_witness_commitment)
+{
+    // Same rules as the witness section of ContextualCheckBlock, usable before
+    // the block is connected (e.g. right after compact block reconstruction).
+    bool have_witness_commitment = false;
+    if (expect_witness_commitment && !block.vtx.empty() && block.vtx[0]->IsCoinBase()) {
+        int commitpos = GetWitnessCommitmentIndex(block);
+        if (commitpos != NO_WITNESS_COMMITMENT) {
+            const auto& witness_stack = block.vtx[0]->vin[0].scriptWitness.stack;
+            if (witness_stack.size() != 1 || witness_stack[0].size() != 32) return true;
+            uint256 hashWitness = BlockWitnessMerkleRoot(block, nullptr);
+            CHash256().Write(hashWitness).Write(witness_stack[0]).Finalize(hashWitness);
+            if (memcmp(hashWitness.begin(), &block.vtx[0]->vout[commitpos].scriptPubKey[6], 32)) return true;
+            have_witness_commitment = true;
+        }
+    }
+    if (!have_witness_commitment) {
+        for (const auto& tx : block.vtx) {
+            if (tx->HasWitness()) return true;
+        }
+    }
+    return false;
+}
+
 static bool ContextualCheckBlock(const CBlock& block, BlockValidationState& state, const ChainstateManager& chainman, const CBlockIndex* pindexPrev)
 {
     const int nHeight = pindexPrev == nullptr ? 0 : pindexPrev->nHeight + 1;
