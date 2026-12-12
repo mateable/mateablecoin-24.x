@@ -615,6 +615,7 @@ void SetupServerArgs(ArgsManager& argsman)
     argsman.AddArg("-rpcworkqueue=<n>", strprintf("Set the depth of the work queue to service RPC calls (default: %d)", DEFAULT_HTTP_WORKQUEUE), ArgsManager::ALLOW_ANY | ArgsManager::DEBUG_ONLY, OptionsCategory::RPC);
     argsman.AddArg("-server", "Accept command line and JSON-RPC commands", ArgsManager::ALLOW_ANY, OptionsCategory::RPC);
     argsman.AddArg("-stakethreadconddelayms", "Number of milliseconds to delay staking for on error condition (default: 60000)", ArgsManager::ALLOW_ANY, OptionsCategory::OPTIONS);
+    argsman.AddArg("-staking", "Start staking automatically at startup with the loaded wallet(s) (default: 0, staking can still be started with the setstaking RPC or the GUI). Set -staking=0 explicitly to disallow staking entirely on this node.", ArgsManager::ALLOW_ANY, OptionsCategory::OPTIONS);
     argsman.AddArg("-stakethreadignorepeers", "Ignore the current initialblockdownload state and peer checks when staking (default: false)", ArgsManager::ALLOW_ANY, OptionsCategory::OPTIONS);
     argsman.AddArg("-maxstakingvalue=<n>", "Maximum value of coins to use for staking, 0 for no limit (default: 0)", ArgsManager::ALLOW_ANY, OptionsCategory::OPTIONS);
 
@@ -1836,6 +1837,10 @@ bool AppInitMain(NodeContext& node, interfaces::BlockAndHeaderTipInfo* tip_info)
     if (node.wallet_loader && node.wallet_loader->context()) {
         stakeman = std::thread(&stakeman_handler, std::ref(*node.wallet_loader->context()), std::ref(chainman), node.connman.get());
         StartWalletFetchThread();
+        if (args.GetBoolArg("-staking", false)) {
+            LogPrintf("-staking=1: starting staking automatically\n");
+            stakeman_request_start();
+        }
     }
 #endif
 
