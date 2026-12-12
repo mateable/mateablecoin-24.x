@@ -1,5 +1,12 @@
 linux_CFLAGS=-pipe -std=$(C_STANDARD)
 linux_CXXFLAGS=-pipe -std=$(CXX_STANDARD)
+# -std=c11 (C_STANDARD) hides POSIX/BSD declarations (strcasecmp, strdup,
+# etc.) that older vendored C code (openssl, fontconfig, ...) calls without
+# including the right header for; newer GCC (13+) also turns the resulting
+# implicit-declaration into a hard build-breaking error instead of a
+# warning. _DEFAULT_SOURCE is glibc's catch-all macro restoring them
+# without weakening -std=c11 itself.
+linux_CPPFLAGS=-D_DEFAULT_SOURCE
 
 ifneq ($(LTO),)
 linux_CFLAGS += -flto

@@ -37,6 +37,12 @@ $(package)_config_opts+=no-whirlpool
 $(package)_config_opts+=no-zlib
 $(package)_config_opts+=no-zlib-dynamic
 $(package)_config_opts+=$(filter-out -arch arm64 x86_64,$($(package)_cflags)) $($(package)_cppflags)
+# OpenSSL 1.1.1's own code (e.g. crypto/conf/conf_def.c's strcasecmp call)
+# relies on POSIX/BSD extensions that -std=c11 (set globally by depends)
+# hides unless a feature-test macro exposes them; newer GCC (13+) also
+# turns the resulting implicit-declaration into a hard error. -D_DEFAULT_SOURCE
+# is glibc's catch-all macro for this and is harmless on other libcs.
+$(package)_config_opts+=-D_DEFAULT_SOURCE
 $(package)_config_opts_linux=-fPIC -Wa,--noexecstack
 $(package)_config_opts_x86_64_linux=linux-x86_64
 $(package)_config_opts_i686_linux=linux-generic32
@@ -60,7 +66,7 @@ $(package)_config_opts_i686_android=linux-generic32
 endef
 
 define $(package)_preprocess_cmds
-  sed -i.old "s|"engines", "apps", "test"|"engines"|" Configure
+  sed -i.old 's|"engines", "apps", "test"|"engines"|' Configure
 endef
 
 define $(package)_config_cmds
