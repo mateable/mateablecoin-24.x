@@ -191,12 +191,18 @@ bool Sock::WaitMany(std::chrono::milliseconds timeout, EventsPerSock& events_per
         }
         if (events.requested & RECV) {
             FD_SET(s, &recv);
+            // Only watch for errors/exceptional conditions on sockets we read
+            // from; TCP urgent (out-of-band) data on an unpolled socket would
+            // otherwise keep waking select() with nothing consuming it
+            // (CVE-2026-117350).
+            FD_SET(s, &err);
         }
         if (events.requested & SEND) {
             FD_SET(s, &send);
         }
-        FD_SET(s, &err);
-        socket_max = std::max(socket_max, s);
+        if (events.requested & (RECV | SEND)) {
+            socket_max = std::max(socket_max, s);
+        }
     }
 
     timeval tv = MillisToTimeval(timeout);
