@@ -1126,7 +1126,13 @@ bool AppInitMain(NodeContext& node, interfaces::BlockAndHeaderTipInfo* tip_info)
 
     // Deferred initialization of chainwork_db
     fs::path dataDir = gArgs.GetDataDirNet();
-    chainwork_db.Initialize(dataDir / "chainworkdb", 4194304, false, false);
+    // v24.1.2: the old height-keyed cache ("chainworkdb") could hold values of
+    // stale blocks; it is replaced by a hash-keyed cache and removed.
+    if (fs::exists(dataDir / "chainworkdb")) {
+        LogPrintf("Removing old height-keyed chain work cache %s (rebuilt keyed by block hash)\n", fs::PathToString(dataDir / "chainworkdb"));
+        fs::remove_all(dataDir / "chainworkdb");
+    }
+    chainwork_db.Initialize(dataDir / "chainworkdb2", 64 << 20, false, false);
 
 
     auto opt_max_upload = ParseByteUnits(args.GetArg("-maxuploadtarget", DEFAULT_MAX_UPLOAD_TARGET), ByteUnit::M);

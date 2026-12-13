@@ -11,6 +11,7 @@
 #include <flatfile.h>
 #include <fs.h>
 #include <hash.h>
+#include <node/interface_ui.h>
 #include <pow.h>
 #include <reverse_iterator.h>
 #include <shutdown.h>
@@ -19,6 +20,7 @@
 #include <undo.h>
 #include <util/syscall_sandbox.h>
 #include <util/system.h>
+#include <util/translation.h>
 #include <validation.h>
 
 #include <map>
@@ -266,8 +268,21 @@ bool BlockManager::LoadBlockIndex(const Consensus::Params& consensus_params)
     std::sort(vSortedByHeight.begin(), vSortedByHeight.end(),
               CBlockIndexHeightOnlyComparator());
 
+    // Computing the multi-algo work of every block can take several minutes
+    // (the first start after upgrading rebuilds the block work cache), so show
+    // progress in the GUI splash screen and the log instead of a silent wait.
+    const size_t total_blocks{vSortedByHeight.size()};
+    size_t done_blocks{0};
+    int last_percent{-1};
+    uiInterface.ShowProgress(_("Loading block index…").translated, 0, false);
     for (CBlockIndex* pindex : vSortedByHeight) {
         if (ShutdownRequested()) return false;
+        const int percent = total_blocks ? static_cast<int>(done_blocks++ * 100 / total_blocks) : 100;
+        if (percent != last_percent) {
+            last_percent = percent;
+            uiInterface.ShowProgress(_("Loading block index…").translated, percent, false);
+            if (percent % 10 == 0) LogPrintf("Loading block index: calculating block work %d%%\n", percent);
+        }
         pindex->nChainWork = (pindex->pprev ? pindex->pprev->nChainWork : 0) + GetBlockProof(*pindex, consensus_params);
         pindex->nTimeMax = (pindex->pprev ? std::max(pindex->pprev->nTimeMax, pindex->nTime) : pindex->nTime);
 
@@ -295,6 +310,8 @@ bool BlockManager::LoadBlockIndex(const Consensus::Params& consensus_params)
             pindex->BuildSkip();
         }
     }
+    uiInterface.ShowProgress("", 100, false);
+    LogPrintf("Loading block index: calculating block work 100%%\n");
 
     return true;
 }

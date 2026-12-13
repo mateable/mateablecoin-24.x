@@ -154,10 +154,12 @@ arith_uint256 GetBlockProof(const CBlockIndex& block, const Consensus::Params& p
     }
     else
     {
-        if (mainnet && chainwork_db.IsInitialized() && chainwork_db.HaveEntry(nHeight)) {
+        // The work of a block depends on its own header and its ancestors, and
+        // the block hash commits to both, so cache by hash (never by height).
+        const uint256 block_hash = block.phashBlock ? block.GetBlockHash() : header.GetHash();
+        if (mainnet && chainwork_db.IsInitialized()) {
             arith_uint256 entry{};
-            chainwork_db.GetEntry(nHeight, entry);
-            return entry;
+            if (chainwork_db.GetEntry(nHeight, block_hash, entry)) return entry;
         }
 
         // Compute the geometric mean of the block targets for each individual algorithm.
@@ -185,7 +187,7 @@ arith_uint256 GetBlockProof(const CBlockIndex& block, const Consensus::Params& p
         bnRes <<= 7;
 
         if (mainnet &&  chainwork_db.IsInitialized()) {
-            chainwork_db.WriteEntry(nHeight, bnRes);
+            chainwork_db.WriteEntry(nHeight, block_hash, bnRes);
         }
 
         return bnRes;
