@@ -2042,6 +2042,24 @@ bool Chainstate::ConnectBlock(const CBlock& block, BlockValidationState& state, 
     // is enforced in ContextualCheckBlockHeader(); we wouldn't want to
     // re-enforce that rule here (at least until we make it impossible for
     // m_adjusted_time_callback() to go backward).
+    // Proof of work is not verified on headers during initial sync (to keep
+    // header sync fast). Verify it exactly once per PoW block before the block
+    // is connected. Blocks that a hard-coded checkpoint builds on are skipped:
+    // the checkpoint hash commits to every header below it, so they cannot be
+    // forged.
+    if (!fJustCheck && !block.IsProofOfStake() && !(pindex->nStatus & BLOCK_POW_CHECKED)) {
+        bool committed_by_checkpoint{false};
+        if (fCheckpointsEnabled) {
+            const CBlockIndex* pcheckpoint = m_blockman.GetLastCheckpoint(m_params.Checkpoints());
+            committed_by_checkpoint = pcheckpoint && pindex->nHeight <= pcheckpoint->nHeight &&
+                                      pcheckpoint->GetAncestor(pindex->nHeight) == pindex;
+        }
+        if (!committed_by_checkpoint && !CheckProofOfWork(block.GetPoWHash(), block.nBits, m_params.GetConsensus())) {
+            return state.Invalid(BlockValidationResult::BLOCK_INVALID_HEADER, "high-hash", "proof of work failed");
+        }
+        pindex->nStatus |= BLOCK_POW_CHECKED;
+    }
+
     if (!CheckBlock(block, state, m_params.GetConsensus(), !fJustCheck, !fJustCheck)) {
         if (state.GetResult() == BlockValidationResult::BLOCK_MUTATED) {
             // We don't write down blocks to disk if they may have been

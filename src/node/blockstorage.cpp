@@ -728,18 +728,15 @@ bool ReadBlockFromDisk(CBlock& block, const FlatFilePos& pos, const Consensus::P
         return error("%s: Deserialize or I/O error - %s at %s", __func__, e.what(), pos.ToString());
     }
 
-    // Check the header
-    bool isPoS = block.IsProofOfStake();
-    if (!isPoS) {
-        bool already_checked = (pindex && (pindex->nStatus & BLOCK_POW_CHECKED));
-        if (!already_checked) {
-            if (!CheckProofOfWork(block.GetPoWHash(), block.nBits, consensusParams)) {
-                return error("ReadBlockFromDisk: Errors in block header at %s", pos.ToString());
-            }
-            if (pindex) {
-                LOCK(cs_main);
-                const_cast<CBlockIndex*>(pindex)->nStatus |= BLOCK_POW_CHECKED;
-            }
+    // Check the header. When the block is read for a known block index entry,
+    // the caller compares the block hash with the index, which already detects
+    // a corrupted header; the proof of work itself is verified once per block
+    // (when its header is accepted, or in ConnectBlock during initial sync), so
+    // it is not recomputed here. Multi-algo PoW hashes are expensive and blocks
+    // are read back from disk many times during sync.
+    if (!pindex && !block.IsProofOfStake()) {
+        if (!CheckProofOfWork(block.GetPoWHash(), block.nBits, consensusParams)) {
+            return error("ReadBlockFromDisk: Errors in block header at %s", pos.ToString());
         }
     }
 
