@@ -2823,7 +2823,10 @@ bool Chainstate::ConnectTip(BlockValidationState& state, CBlockIndex* pindexNew,
     LogPrint(BCLog::BENCH, "  - Writing chainstate: %.2fms [%.2fs (%.2fms/blk)]\n", (nTime5 - nTime4) * MILLI, nTimeChainState * MICRO, nTimeChainState * MILLI / nBlocksTotal);
     // Remove conflicting transactions from the mempool.;
     if (m_mempool) {
-        m_mempool->removeForBlock(blockConnecting.vtx, pindexNew->nHeight);
+        // During initial sync the fee estimator has nothing to learn (it only learns from
+        // transactions it saw waiting in our mempool), but its per-block bookkeeping costs
+        // a lot across millions of blocks. Skip it until we are caught up.
+        m_mempool->removeForBlock(blockConnecting.vtx, pindexNew->nHeight, /*update_fee_estimator=*/!IsInitialBlockDownload());
         disconnectpool.removeForBlock(blockConnecting.vtx);
     }
     // Update m_chain & related variables.

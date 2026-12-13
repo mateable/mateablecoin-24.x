@@ -615,7 +615,9 @@ public:
      * */
     void removeForReorg(CChain& chain, std::function<bool(txiter)> filter_final_and_mature) EXCLUSIVE_LOCKS_REQUIRED(cs, cs_main);
     void removeConflicts(const CTransaction& tx) EXCLUSIVE_LOCKS_REQUIRED(cs);
-    void removeForBlock(const std::vector<CTransactionRef>& vtx, unsigned int nBlockHeight) EXCLUSIVE_LOCKS_REQUIRED(cs);
+    /** update_fee_estimator=false skips the fee estimator's per-block processing (used during initial sync,
+     *  when the estimator has no mempool data to learn from); mempool removal is unchanged. */
+    void removeForBlock(const std::vector<CTransactionRef>& vtx, unsigned int nBlockHeight, bool update_fee_estimator = true) EXCLUSIVE_LOCKS_REQUIRED(cs);
 
     void clear();
     void _clear() EXCLUSIVE_LOCKS_REQUIRED(cs); //lock free
