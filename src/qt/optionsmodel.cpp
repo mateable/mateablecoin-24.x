@@ -56,6 +56,7 @@ static const char* SettingName(OptionsModel::OptionID option)
     case OptionsModel::ProxyUseTor: return "onion";
     case OptionsModel::Language: return "lang";
     case OptionsModel::MaxStakingValue: return "maxstakingvalue";
+    case OptionsModel::StakeMaxAge: return "stakemaxage";
     case OptionsModel::MaxDebugLogSize: return "maxdebugfilesize";
     default: throw std::logic_error(strprintf("GUI option %i has no corresponding node setting.", option));
     }
@@ -428,6 +429,8 @@ QVariant OptionsModel::getOption(OptionID option) const
         return settings.value("enable_psbt_controls");
     case MaxStakingValue:
         return qlonglong(SettingToInt(setting(), 0));
+    case StakeMaxAge:
+        return qlonglong(SettingToInt(setting(), 30));
     case MaxDebugLogSize:
         return qlonglong(SettingToInt(setting(), 10));
     case Prune:
@@ -586,6 +589,12 @@ bool OptionsModel::setOption(OptionID option, const QVariant& value)
         settings.setValue("enable_psbt_controls", m_enable_psbt_controls);
         break;
     case MaxStakingValue:
+        if (changed()) {
+            update(static_cast<int64_t>(value.toLongLong()));
+        }
+        break;
+    case StakeMaxAge:
+        // Read by the staker on every round, so it applies without a restart.
         if (changed()) {
             update(static_cast<int64_t>(value.toLongLong()));
         }
