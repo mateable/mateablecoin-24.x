@@ -2645,7 +2645,12 @@ void Chainstate::UpdateTip(const CBlockIndex* pindexNew)
             }
         }
     }
-    UpdateTipLog(coins_tip, pindexNew, m_params, __func__, "", warning_messages.original);
+    // During initial sync, logging every block writes millions of nearly identical lines.
+    // Log each block only with -debug=validation (or every 1000 blocks for progress);
+    // once synced, every new block is logged as before.
+    if (!IsInitialBlockDownload() || LogAcceptCategory(BCLog::VALIDATION, BCLog::Level::Debug) || pindexNew->nHeight % 1000 == 0) {
+        UpdateTipLog(coins_tip, pindexNew, m_params, __func__, "", warning_messages.original);
+    }
 }
 
 /** Disconnect m_chain's tip.
