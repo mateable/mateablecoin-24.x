@@ -184,15 +184,26 @@ struct AlgoCacheHasher {
 // header, so header sync and catch-up slow to ~100+ ms per header. Results
 // are stored by hash and resolved with a skip-list ancestor walk, so no pointers are kept
 // and the answer is always identical to the uncached walk.
+#ifndef BUILD_BITCOIN_INTERNAL
 constexpr size_t ALGO_CACHE_MAX_ENTRIES = 100000;
 Mutex g_algo_cache_mutex;
 const Consensus::Params* g_algo_cache_params GUARDED_BY(g_algo_cache_mutex){nullptr};
 std::array<std::unordered_map<uint256, int, AlgoCacheHasher>, NUM_ALGOS> g_algo_cache GUARDED_BY(g_algo_cache_mutex);
+#endif // BUILD_BITCOIN_INTERNAL
 } // namespace
 
 const CBlockIndex* GetLastBlockIndexForAlgo(const CBlockIndex* pindex, int algo, const Consensus::Params& params)
 {
-    if (algo < 0 || algo >= NUM_ALGOS) {
+#ifdef BUILD_BITCOIN_INTERNAL
+    // libbitcoinconsensus (the standalone script verification library) never
+    // looks up blocks by algo, but compiles this file. Keep it free of the
+    // cache's mutex there: a mutex in that DLL does not link on Windows
+    // (mingw winpthread import mismatch). Same answer, just uncached.
+    const bool no_cache = true;
+#else
+    const bool no_cache = false;
+#endif
+    if (no_cache || algo < 0 || algo >= NUM_ALGOS) {
         for (; pindex; pindex = pindex->pprev) {
             if (IsBlockOfAlgo(pindex, algo, params))
                 return pindex;
@@ -200,6 +211,7 @@ const CBlockIndex* GetLastBlockIndexForAlgo(const CBlockIndex* pindex, int algo,
         return nullptr;
     }
 
+#ifndef BUILD_BITCOIN_INTERNAL
     LOCK(g_algo_cache_mutex);
     if (g_algo_cache_params != &params) {
         for (auto& m : g_algo_cache) m.clear();
@@ -230,4 +242,5 @@ const CBlockIndex* GetLastBlockIndexForAlgo(const CBlockIndex* pindex, int algo,
         cache[pstart->GetBlockHash()] = result ? result->nHeight : -1;
     }
     return result;
+#endif // BUILD_BITCOIN_INTERNAL
 }
