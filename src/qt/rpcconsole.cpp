@@ -979,7 +979,9 @@ void RPCConsole::setNumBlocks(int count, const QDateTime& blockDate, const QStri
         ui->numberOfBlocks->setText(QString::number(count));
         ui->lastBlockTime->setText(blockDate.toString());
         ui->lastBlockHash->setText(blockHash);
-        ui->lastBlockPowHash->setText(blockPowHash);
+        // During initial sync the PoW hash is not computed for the GUI (it would run
+        // the multi-algo hash for every block), so it arrives as all zeros.
+        ui->lastBlockPowHash->setText(blockPowHash.count('0') == blockPowHash.size() ? tr("(shown after sync)") : blockPowHash);
         ui->lastBlockPowAlgo->setText(blockPowAlgo);
     }
 }
