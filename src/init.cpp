@@ -142,6 +142,11 @@ static const bool DEFAULT_PROXYRANDOMIZE = true;
 static const bool DEFAULT_REST_ENABLE = false;
 
 #ifdef WIN32
+#include <windows.h>
+#include <mmsystem.h> // timeBeginPeriod (winmm)
+#endif
+
+#ifdef WIN32
 // Win32 LevelDB doesn't use filedescriptors, and the ones used for
 // accessing block files don't count towards the fd_set size limit
 // anyway.
@@ -811,6 +816,11 @@ bool AppInitBasicSetup(const ArgsManager& args)
 #ifdef WIN32
     // Enable heap terminate-on-corruption
     HeapSetInformation(nullptr, HeapEnableTerminationOnCorruption, nullptr, 0);
+    // MateableCoin: use 1 ms timer resolution. The default Windows timer ticks
+    // every ~15.6 ms, so every short wait between threads (validation queue,
+    // scheduler, message handler) can stall to the next tick. With millions of
+    // small blocks that per-block stall dominated initial sync on Windows.
+    timeBeginPeriod(1);
 #endif
     if (!InitShutdownState()) {
         return InitError(Untranslated("Initializing wait-for-shutdown state failed."));
