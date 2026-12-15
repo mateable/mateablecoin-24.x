@@ -614,7 +614,8 @@ public:
     void LoadExternalBlockFile(
         FILE* fileIn,
         FlatFilePos* dbp = nullptr,
-        std::multimap<uint256, FlatFilePos>* blocks_with_unknown_parent = nullptr)
+        std::multimap<uint256, FlatFilePos>* blocks_with_unknown_parent = nullptr,
+        std::vector<std::byte> xor_key = {})
         EXCLUSIVE_LOCKS_REQUIRED(!m_chainstate_mutex);
 
     /**
