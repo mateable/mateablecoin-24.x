@@ -12,6 +12,7 @@
 #include <util/overflow.h>
 
 #include <algorithm>
+#include <array>
 #include <assert.h>
 #include <ios>
 #include <limits>
@@ -465,19 +466,45 @@ public:
 };
 
 
+/** XOR `data` with `key`, where data[0] sits at byte offset `key_offset` of the file
+ *  (the key repeats every key.size() bytes). An empty key leaves data unchanged.
+ *  Backported from Bitcoin Core (util::Xor, used by -blocksxor). */
+inline void XorAtOffset(Span<std::byte> data, Span<const std::byte> key, uint64_t key_offset)
+{
+    if (key.empty()) return;
+    const size_t ks{key.size()};
+    size_t k{static_cast<size_t>(key_offset % ks)};
+    for (auto& b : data) {
+        b ^= key[k];
+        if (++k == ks) k = 0;
+    }
+}
+
 /** Non-refcounted RAII wrapper for FILE*
  *
  * Will automatically close the file when it goes out of scope if not null.
  * If you're returning the file pointer, return file.release().
  * If you need to close the file early, use file.fclose() instead of fclose(file).
+ *
+ * Optional XOR obfuscation (-blocksxor): every byte read or written is XORed
+ * with the key at its position in the file, so the file must only be moved
+ * around with seek(), never with fseek() on Get().
  */
 class AutoFile
 {
 protected:
     FILE* file;
+    std::vector<std::byte> m_xor;
+    std::optional<int64_t> m_position;
 
 public:
-    explicit AutoFile(FILE* filenew) : file{filenew} {}
+    explicit AutoFile(FILE* filenew, std::vector<std::byte> data_xor = {}) : file{filenew}, m_xor{std::move(data_xor)}
+    {
+        if (file) {
+            const long pos{ftell(file)};
+            if (pos >= 0) m_position = pos;
+        }
+    }
 
     ~AutoFile()
     {
@@ -518,7 +545,13 @@ public:
     void read(Span<std::byte> dst)
     {
         if (!file) throw std::ios_base::failure("AutoFile::read: file handle is nullptr");
-        if (fread(dst.data(), 1, dst.size(), file) != dst.size()) {
+        const size_t ret{fread(dst.data(), 1, dst.size(), file)};
+        if (!m_xor.empty()) {
+            if (!m_position.has_value()) throw std::ios_base::failure("AutoFile::read: position unknown");
+            XorAtOffset(dst.first(ret), m_xor, *m_position);
+        }
+        if (m_position.has_value()) *m_position += ret;
+        if (ret != dst.size()) {
             throw std::ios_base::failure(feof(file) ? "AutoFile::read: end of file" : "AutoFile::read: fread failed");
         }
     }
@@ -532,15 +565,56 @@ public:
             if (fread(data, 1, nNow, file) != nNow)
                 throw std::ios_base::failure(feof(file) ? "AutoFile::ignore: end of file" : "AutoFile::read: fread failed");
             nSize -= nNow;
+            if (m_position.has_value()) *m_position += nNow;
         }
     }
 
     void write(Span<const std::byte> src)
     {
         if (!file) throw std::ios_base::failure("AutoFile::write: file handle is nullptr");
-        if (fwrite(src.data(), 1, src.size(), file) != src.size()) {
-            throw std::ios_base::failure("AutoFile::write: write failed");
+        if (m_xor.empty()) {
+            if (fwrite(src.data(), 1, src.size(), file) != src.size()) {
+                throw std::ios_base::failure("AutoFile::write: write failed");
+            }
+            if (m_position.has_value()) *m_position += src.size();
+        } else {
+            if (!m_position.has_value()) throw std::ios_base::failure("AutoFile::write: position unknown");
+            std::array<std::byte, 4096> buf;
+            while (src.size() > 0) {
+                auto buf_now{Span{buf}.first(std::min<size_t>(src.size(), buf.size()))};
+                std::copy(src.begin(), src.begin() + buf_now.size(), buf_now.begin());
+                XorAtOffset(buf_now, m_xor, *m_position);
+                if (fwrite(buf_now.data(), 1, buf_now.size(), file) != buf_now.size()) {
+                    throw std::ios_base::failure("AutoFile::write: write failed");
+                }
+                src = src.subspan(buf_now.size());
+                *m_position += buf_now.size();
+            }
         }
+    }
+
+    /** Move within the file, keeping the XOR position in step. Use this instead of fseek(Get(), ...). */
+    void seek(int64_t offset, int origin)
+    {
+        if (!file) throw std::ios_base::failure("AutoFile::seek: file handle is nullptr");
+        if (fseek(file, offset, origin) != 0) {
+            throw std::ios_base::failure(feof(file) ? "AutoFile::seek: end of file" : "AutoFile::seek: fseek failed");
+        }
+        if (origin == SEEK_SET) {
+            m_position = offset;
+        } else if (origin == SEEK_CUR && m_position.has_value()) {
+            *m_position += offset;
+        } else {
+            const long r{ftell(file)};
+            if (r < 0) throw std::ios_base::failure("AutoFile::seek: ftell failed");
+            m_position = r;
+        }
+    }
+
+    int64_t tell()
+    {
+        if (!m_position.has_value()) throw std::ios_base::failure("AutoFile::tell: position unknown");
+        return *m_position;
     }
 
     template <typename T>
@@ -567,7 +641,8 @@ private:
     const int nVersion;
 
 public:
-    CAutoFile(FILE* filenew, int nTypeIn, int nVersionIn) : AutoFile{filenew}, nType(nTypeIn), nVersion(nVersionIn) {}
+    CAutoFile(FILE* filenew, int nTypeIn, int nVersionIn, std::vector<std::byte> data_xor = {})
+        : AutoFile{filenew, std::move(data_xor)}, nType(nTypeIn), nVersion(nVersionIn) {}
     int GetType() const          { return nType; }
     int GetVersion() const       { return nVersion; }
 
@@ -610,6 +685,7 @@ private:
     uint64_t nReadLimit;  //!< up to which position we're allowed to read
     uint64_t nRewind;     //!< how many bytes we guarantee to rewind
     std::vector<std::byte> vchBuf; //!< the buffer
+    std::vector<std::byte> m_xor; //!< -blocksxor key (empty = none); source is read from offset 0
 
 protected:
     //! read data from the source to fill the buffer
@@ -625,13 +701,14 @@ protected:
         if (nBytes == 0) {
             throw std::ios_base::failure(feof(src) ? "CBufferedFile::Fill: end of file" : "CBufferedFile::Fill: fread failed");
         }
+        XorAtOffset(Span{vchBuf}.subspan(pos, nBytes), m_xor, nSrcPos);
         nSrcPos += nBytes;
         return true;
     }
 
 public:
-    CBufferedFile(FILE* fileIn, uint64_t nBufSize, uint64_t nRewindIn, int nTypeIn, int nVersionIn)
-        : nType(nTypeIn), nVersion(nVersionIn), nSrcPos(0), m_read_pos(0), nReadLimit(std::numeric_limits<uint64_t>::max()), nRewind(nRewindIn), vchBuf(nBufSize, std::byte{0})
+    CBufferedFile(FILE* fileIn, uint64_t nBufSize, uint64_t nRewindIn, int nTypeIn, int nVersionIn, std::vector<std::byte> data_xor = {})
+        : nType(nTypeIn), nVersion(nVersionIn), nSrcPos(0), m_read_pos(0), nReadLimit(std::numeric_limits<uint64_t>::max()), nRewind(nRewindIn), vchBuf(nBufSize, std::byte{0}), m_xor(std::move(data_xor))
     {
         if (nRewindIn >= nBufSize)
             throw std::ios_base::failure("Rewind limit must be less than buffer size");

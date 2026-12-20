@@ -4,6 +4,10 @@
 
 #include <chainworkdb.h>
 
+#include <compat/endian.h>
+
+#include <utility>
+
 ChainworkDB::ChainworkDB() : db(nullptr), initialized(false) {}
 
 void ChainworkDB::Initialize(const fs::path& ldb_path, size_t nCacheSize, bool fMemory, bool fWipe)
@@ -20,20 +24,32 @@ void ChainworkDB::Initialize(const fs::path& ldb_path, size_t nCacheSize, bool f
 
 ChainworkDB chainwork_db;
 
-bool ChainworkDB::HaveEntry(const int& height) const {
-    if (!initialized) throw std::runtime_error("ChainworkDB not initialized");
-    return db->Exists(height);
+static constexpr uint8_t DB_BLOCK_WORK{'w'};
+
+// Key = ('w', height as big-endian bytes, block hash). The hash makes every
+// block's entry its own; the big-endian height keeps entries in height order on
+// disk, so loading the block index (which walks blocks by height) reads the
+// cache sequentially instead of seeking for every block.
+static std::pair<uint8_t, std::pair<uint32_t, uint256>> WorkKey(int height, const uint256& block_hash)
+{
+    return {DB_BLOCK_WORK, {htobe32(static_cast<uint32_t>(height)), block_hash}};
 }
 
-void ChainworkDB::GetEntry(const int& height, arith_uint256& chainWork) const {
+bool ChainworkDB::HaveEntry(int height, const uint256& block_hash) const {
+    if (!initialized) throw std::runtime_error("ChainworkDB not initialized");
+    return db->Exists(WorkKey(height, block_hash));
+}
+
+bool ChainworkDB::GetEntry(int height, const uint256& block_hash, arith_uint256& chainWork) const {
     if (!initialized) throw std::runtime_error("ChainworkDB not initialized");
     uint256 temp{};
-    db->Read(height, temp);
+    if (!db->Read(WorkKey(height, block_hash), temp)) return false;
     chainWork = UintToArith256(temp);
+    return true;
 }
 
-void ChainworkDB::WriteEntry(const int& height, arith_uint256& chainWork) {
+void ChainworkDB::WriteEntry(int height, const uint256& block_hash, arith_uint256& chainWork) {
     if (!initialized) throw std::runtime_error("ChainworkDB not initialized");
     uint256 temp = ArithToUint256(chainWork);
-    db->Write(height, temp);
+    db->Write(WorkKey(height, block_hash), temp);
 }

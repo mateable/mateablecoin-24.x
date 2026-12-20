@@ -455,4 +455,105 @@ BOOST_AUTO_TEST_CASE(streams_hashed)
     BOOST_CHECK_EQUAL(hash_writer.GetHash(), hash_verifier.GetHash());
 }
 
+// -blocksxor: XOR helper, AutoFile (write/read/ignore/seek/tell) and CBufferedFile
+// must all agree with a plain byte-by-byte XOR of the file contents.
+BOOST_AUTO_TEST_CASE(xor_at_offset)
+{
+    const std::vector<std::byte> key{std::byte{0x01}, std::byte{0x02}, std::byte{0x03}, std::byte{0x04},
+                                     std::byte{0x05}, std::byte{0x06}, std::byte{0x07}, std::byte{0x08}};
+    for (uint64_t offset = 0; offset < 20; ++offset) {
+        std::vector<std::byte> data(37, std::byte{0xff});
+        XorAtOffset(data, key, offset);
+        for (size_t i = 0; i < data.size(); ++i) {
+            BOOST_CHECK(data[i] == (std::byte{0xff} ^ key[(offset + i) % key.size()]));
+        }
+        XorAtOffset(data, key, offset); // XOR twice = original
+        for (const auto b : data) BOOST_CHECK(b == std::byte{0xff});
+    }
+    std::vector<std::byte> same(5, std::byte{0x42});
+    XorAtOffset(same, {}, 3); // empty key: unchanged
+    for (const auto b : same) BOOST_CHECK(b == std::byte{0x42});
+}
+
+BOOST_AUTO_TEST_CASE(xor_autofile_roundtrip)
+{
+    const fs::path path = m_args.GetDataDirBase() / "xor_autofile_tmp";
+    const std::vector<std::byte> key{std::byte{0xde}, std::byte{0xad}, std::byte{0xbe}, std::byte{0xef},
+                                     std::byte{0x11}, std::byte{0x22}, std::byte{0x33}, std::byte{0x44}};
+    // 10000 bytes: more than the 4096-byte write chunk, so chunk edges are covered.
+    std::vector<std::byte> plain(10000);
+    for (size_t i = 0; i < plain.size(); ++i) plain[i] = std::byte(i * 7 + 3);
+
+    {   // write in uneven pieces, starting at offset 0
+        AutoFile f{fsbridge::fopen(path, "wb"), key};
+        BOOST_CHECK_EQUAL(f.tell(), 0);
+        f.write(Span{plain}.first(13));
+        f.write(Span{plain}.subspan(13, 5000));
+        f.write(Span{plain}.subspan(5013));
+        BOOST_CHECK_EQUAL(f.tell(), 10000);
+    }
+    {   // on disk every byte is plain ^ key[pos % 8]
+        AutoFile raw{fsbridge::fopen(path, "rb")};
+        std::vector<std::byte> disk(10000);
+        raw.read(disk);
+        bool all_ok{true};
+        for (size_t i = 0; i < disk.size(); ++i) all_ok &= disk[i] == (plain[i] ^ key[i % 8]);
+        BOOST_CHECK(all_ok);
+    }
+    {   // read back through the key: whole file, then via ignore() and seek()
+        AutoFile f{fsbridge::fopen(path, "rb"), key};
+        std::vector<std::byte> back(10000);
+        f.read(back);
+        BOOST_CHECK(back == plain);
+
+        f.seek(0, SEEK_SET);
+        f.ignore(4099);
+        std::vector<std::byte> part(9);
+        f.read(part);
+        BOOST_CHECK(std::equal(part.begin(), part.end(), plain.begin() + 4099));
+
+        f.seek(-500, SEEK_CUR); // now at 4108 - 500 = 3608
+        BOOST_CHECK_EQUAL(f.tell(), 3608);
+        f.read(part);
+        BOOST_CHECK(std::equal(part.begin(), part.end(), plain.begin() + 3608));
+
+        f.seek(-3, SEEK_END);
+        BOOST_CHECK_EQUAL(f.tell(), 9997);
+        std::vector<std::byte> last(3);
+        f.read(last);
+        BOOST_CHECK(std::equal(last.begin(), last.end(), plain.begin() + 9997));
+    }
+    {   // a file opened at a non-zero position picks up the right key offset (like OpenBlockFile)
+        FILE* raw = fsbridge::fopen(path, "rb");
+        BOOST_REQUIRE(fseek(raw, 1234, SEEK_SET) == 0);
+        AutoFile f{raw, key};
+        BOOST_CHECK_EQUAL(f.tell(), 1234);
+        std::vector<std::byte> part(100);
+        f.read(part);
+        BOOST_CHECK(std::equal(part.begin(), part.end(), plain.begin() + 1234));
+    }
+    {   // append in the middle of a file (like WriteBlockToDisk), then read all back
+        FILE* raw = fsbridge::fopen(path, "rb+");
+        BOOST_REQUIRE(fseek(raw, 10000, SEEK_SET) == 0);
+        AutoFile f{raw, key};
+        f.write(Span{plain}.first(777));
+    }
+    {
+        AutoFile f{fsbridge::fopen(path, "rb"), key};
+        f.seek(10000, SEEK_SET);
+        std::vector<std::byte> tail(777);
+        f.read(tail);
+        BOOST_CHECK(std::equal(tail.begin(), tail.end(), plain.begin()));
+    }
+    {   // CBufferedFile (used by -reindex) sees the same plain bytes, with a small ring buffer
+        CBufferedFile bf(fsbridge::fopen(path, "rb"), 1000, 100, 0, 0, key);
+        std::vector<std::byte> got(10000);
+        for (size_t i = 0; i < got.size(); i += 250) {
+            bf.read(Span{got}.subspan(i, 250));
+        }
+        BOOST_CHECK(got == plain);
+    }
+    fs::remove(path);
+}
+
 BOOST_AUTO_TEST_SUITE_END()

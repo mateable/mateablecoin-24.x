@@ -1,0 +1,22 @@
+Fix the bundled libpng build with the macOS 15 SDK (Xcode 16)
+
+The macOS 15 SDK defines TARGET_OS_MAC wherever its TargetConditionals.h
+is pulled in, so libpng's check for classic Mac OS compilers became true
+on modern macOS and it tried to include <fp.h>, which no longer exists:
+
+  pngpriv.h:538: fatal error: 'fp.h' file not found
+
+Newer libpng releases removed TARGET_OS_MAC from this check;
+do the same here. Modern macOS uses <math.h> like every other platform.
+
+--- a/qtbase/src/3rdparty/libpng/pngpriv.h
++++ b/qtbase/src/3rdparty/libpng/pngpriv.h
+@@ -529,7 +529,7 @@
+ #  include <float.h>
+ 
+ #  if (defined(__MWERKS__) && defined(macintosh)) || defined(applec) || \
+-    defined(THINK_C) || defined(__SC__) || defined(TARGET_OS_MAC)
++    defined(THINK_C) || defined(__SC__)
+    /* We need to check that <math.h> hasn't already been included earlier
+     * as it seems it doesn't agree with <fp.h>, yet we should really use
+     * <fp.h> if possible.

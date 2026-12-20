@@ -196,6 +196,19 @@ void CleanupBlockRevFiles();
 
 /** Open a block file (blk?????.dat) */
 FILE* OpenBlockFile(const FlatFilePos& pos, bool fReadOnly = false);
+
+/** Default for -blocksxor: new block directories get a random XOR key. */
+static constexpr bool DEFAULT_XOR_BLOCKSDIR{true};
+
+/** Set up the XOR key for blk/rev*.dat files (-blocksxor). A random key is only
+ *  created for a brand-new, empty blocks directory; existing data keeps an
+ *  all-zero key, so nothing is rewritten and no resync is needed. The key is
+ *  stored in blocks/xor.dat. Must run before any block file is opened.
+ *  Returns false (with error set) if the setup is invalid. */
+bool InitBlocksXorKey(bool use_xor, std::string& error);
+
+/** The XOR key applied to blk/rev*.dat files (all zeros = no obfuscation). */
+const std::vector<std::byte>& BlockFileXorKey();
 /** Translation to a filesystem path */
 fs::path GetBlockPosFilename(const FlatFilePos& pos);
 

@@ -4,6 +4,7 @@
 
 #include <chain.h>
 #include <chainparams.h>
+#include <multialgo.h>
 #include <pow.h>
 #include <test/util/setup_common.h>
 
@@ -178,6 +179,102 @@ void sanity_check_chainparams(const ArgsManager& args, std::string chainName)
         arith_uint256 targ_max("0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF");
         targ_max /= consensus.nPowTargetTimespan*4;
         BOOST_CHECK(UintToArith256(consensus.powLimit) < targ_max);
+    }
+}
+
+static const CBlockIndex* NaiveLastBlockIndexForAlgo(const CBlockIndex* pindex, int algo, const Consensus::Params& params)
+{
+    for (; pindex; pindex = pindex->pprev) {
+        if (pindex->IsProofOfStake()) continue;
+        if (GetAlgoByIndex(pindex) != algo) continue;
+        if (params.fPowAllowMinDifficultyBlocks && pindex->pprev && pindex->nTime > pindex->pprev->nTime + params.nPowTargetSpacing * 2) continue;
+        return pindex;
+    }
+    return nullptr;
+}
+
+static void CheckAlgoLookupMatchesNaive(const CChainParams& chainParams)
+{
+    const Consensus::Params& params = chainParams.GetConsensus();
+    const int MAIN_LEN = 3000, FORK_AT = 2000, FORK_LEN = 600;
+    std::vector<CBlockIndex> blocks(MAIN_LEN + FORK_LEN);
+    std::vector<uint256> hashes(blocks.size());
+    const int versions[] = {BLOCK_VERSION_SCRYPT, BLOCK_VERSION_YESCRYPT, BLOCK_VERSION_WHIRLPOOL};
+    for (size_t i = 0; i < blocks.size(); i++) {
+        CBlockIndex& b = blocks[i];
+        const bool fork = i >= (size_t)MAIN_LEN;
+        if (i == 0) {
+            b.pprev = nullptr; b.nHeight = 0;
+        } else if (i == (size_t)MAIN_LEN) {
+            b.pprev = &blocks[FORK_AT]; b.nHeight = FORK_AT + 1;
+        } else {
+            b.pprev = &blocks[i - 1]; b.nHeight = b.pprev->nHeight + 1;
+        }
+        const int h = b.nHeight;
+        // balloon only at 5 (main) and in the fork once; ghostrider rare; ~1/3 PoS
+        if (h == 5 || (fork && i == (size_t)MAIN_LEN + 300)) b.nVersion = BLOCK_VERSION_BALLOON;
+        else if (h % 997 == 0) b.nVersion = BLOCK_VERSION_GHOSTRIDER;
+        else b.nVersion = versions[InsecureRandRange(3)];
+        b.nNonce = InsecureRandRange(3) == 0 ? 0 : 1 + InsecureRandRange(1000);
+        b.nTime = (b.pprev ? b.pprev->nTime : 1000000) + (InsecureRandRange(10) == 0 ? params.nPowTargetSpacing * 3 : 30);
+        hashes[i] = InsecureRand256();
+        b.phashBlock = &hashes[i];
+        b.BuildSkip();
+    }
+    // sequential (header-sync order), then random order, then the fork
+    for (int pass = 0; pass < 2; pass++) {
+        for (size_t n = 0; n < blocks.size(); n++) {
+            const size_t i = pass == 0 ? n : InsecureRandRange(blocks.size());
+            for (int algo = 0; algo < NUM_ALGOS; algo++) {
+                BOOST_CHECK(GetLastBlockIndexForAlgo(&blocks[i], algo, params) == NaiveLastBlockIndexForAlgo(&blocks[i], algo, params));
+            }
+        }
+    }
+    // a temporary index with no hash (as headerssync builds) must still be answered correctly
+    CBlockIndex tmp;
+    tmp.pprev = &blocks[MAIN_LEN - 1]; tmp.nHeight = MAIN_LEN; tmp.nVersion = BLOCK_VERSION_SCRYPT; tmp.nNonce = 1; tmp.nTime = blocks[MAIN_LEN - 1].nTime + 30;
+    for (int algo = 0; algo < NUM_ALGOS; algo++) {
+        BOOST_CHECK(GetLastBlockIndexForAlgo(&tmp, algo, params) == NaiveLastBlockIndexForAlgo(&tmp, algo, params));
+    }
+}
+
+BOOST_AUTO_TEST_CASE(last_block_index_for_algo_cache)
+{
+    CheckAlgoLookupMatchesNaive(*CreateChainParams(*m_node.args, CBaseChainParams::MAIN));
+    CheckAlgoLookupMatchesNaive(*CreateChainParams(*m_node.args, CBaseChainParams::TESTNET));
+}
+
+BOOST_AUTO_TEST_CASE(multialgo_easier_steps_fast_matches_naive)
+{
+    // The fast retarget loop must be bit-for-bit identical to the original
+    // {bn *= 100+adj; bn /= 100;} loop, including modulo-2^256 wrap-around,
+    // for any start value, step count and memo access order.
+    auto rand256 = []() -> arith_uint256 {
+        arith_uint256 r = UintToArith256(InsecureRand256());
+        switch (InsecureRandRange(4)) {
+        case 0: return r >> 20;          // ~powLimit-sized (typical)
+        case 1: return r;                // huge: wraps almost immediately
+        case 2: return r >> 200;         // small
+        default: return arith_uint256(InsecureRandRange(30)); // tiny incl. fixed points
+        }
+    };
+    for (int adj : {4, 0, 1, 8}) {
+        for (int t = 0; t < 120; t++) {
+            const arith_uint256 start = rand256();
+            const int steps = InsecureRandRange(2500);
+            BOOST_CHECK(MultiAlgoEasierStepsFast(start, adj, steps) == MultiAlgoEasierStepsNaive(start, adj, steps));
+        }
+        // long gaps like real rarely-mined algos (thousands of steps, many wraps)
+        for (int t = 0; t < 4; t++) {
+            const arith_uint256 start = rand256();
+            const int steps = 15000 + InsecureRandRange(10000);
+            BOOST_CHECK(MultiAlgoEasierStepsFast(start, adj, steps) == MultiAlgoEasierStepsNaive(start, adj, steps));
+        }
+        // memo continuation: increasing, repeated and decreasing step counts on the same start
+        const arith_uint256 start = rand256() >> 20;
+        for (int steps : {10, 11, 500, 499, 1500, 3, 1500, 2600, 0}) {
+            BOOST_CHECK(MultiAlgoEasierStepsFast(start, adj, steps) == MultiAlgoEasierStepsNaive(start, adj, steps));
+        }
     }
 }
 

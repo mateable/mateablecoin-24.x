@@ -142,6 +142,11 @@ static const bool DEFAULT_PROXYRANDOMIZE = true;
 static const bool DEFAULT_REST_ENABLE = false;
 
 #ifdef WIN32
+#include <windows.h>
+#include <mmsystem.h> // timeBeginPeriod (winmm)
+#endif
+
+#ifdef WIN32
 // Win32 LevelDB doesn't use filedescriptors, and the ones used for
 // accessing block files don't count towards the fd_set size limit
 // anyway.
@@ -429,6 +434,13 @@ void SetupServerArgs(ArgsManager& argsman)
 #endif
     argsman.AddArg("-assumevalid=<hex>", strprintf("If this block is in the chain assume that it and its ancestors are valid and potentially skip their script verification (0 to verify all, default: %s, testnet: %s, signet: %s)", defaultChainParams->GetConsensus().defaultAssumeValid.GetHex(), testnetChainParams->GetConsensus().defaultAssumeValid.GetHex(), signetChainParams->GetConsensus().defaultAssumeValid.GetHex()), ArgsManager::ALLOW_ANY, OptionsCategory::OPTIONS);
     argsman.AddArg("-blocksdir=<dir>", "Specify directory to hold blocks subdirectory for *.dat files (default: <datadir>)", ArgsManager::ALLOW_ANY, OptionsCategory::OPTIONS);
+    argsman.AddArg("-blocksxor",
+                   strprintf("Whether an XOR-key applies to blocksdir *.dat files. "
+                             "The created XOR-key will be zeros for an existing blocksdir or when `-blocksxor=0` is "
+                             "set, and random for a freshly initialized blocksdir. "
+                             "(default: %u)",
+                             node::DEFAULT_XOR_BLOCKSDIR),
+                   ArgsManager::ALLOW_ANY, OptionsCategory::OPTIONS);
     argsman.AddArg("-fastprune", "Use smaller block files and lower minimum prune height for testing purposes", ArgsManager::ALLOW_ANY | ArgsManager::DEBUG_ONLY, OptionsCategory::DEBUG_TEST);
 #if HAVE_SYSTEM
     argsman.AddArg("-blocknotify=<cmd>", "Execute command when the best block changes (%s in cmd is replaced by block hash)", ArgsManager::ALLOW_ANY, OptionsCategory::OPTIONS);
@@ -615,6 +627,8 @@ void SetupServerArgs(ArgsManager& argsman)
     argsman.AddArg("-rpcworkqueue=<n>", strprintf("Set the depth of the work queue to service RPC calls (default: %d)", DEFAULT_HTTP_WORKQUEUE), ArgsManager::ALLOW_ANY | ArgsManager::DEBUG_ONLY, OptionsCategory::RPC);
     argsman.AddArg("-server", "Accept command line and JSON-RPC commands", ArgsManager::ALLOW_ANY, OptionsCategory::RPC);
     argsman.AddArg("-stakethreadconddelayms", "Number of milliseconds to delay staking for on error condition (default: 60000)", ArgsManager::ALLOW_ANY, OptionsCategory::OPTIONS);
+    argsman.AddArg("-stakemaxage=<days>", "Do not stake wallet coins older than this many days; 0 = no limit, coins of any age can stake (default: 30). Wallet setting only, not a network rule.", ArgsManager::ALLOW_ANY, OptionsCategory::OPTIONS);
+    argsman.AddArg("-staking", "Start staking automatically at startup with the loaded wallet(s) (default: 0, staking can still be started with the setstaking RPC or the GUI). Set -staking=0 explicitly to disallow staking entirely on this node.", ArgsManager::ALLOW_ANY, OptionsCategory::OPTIONS);
     argsman.AddArg("-stakethreadignorepeers", "Ignore the current initialblockdownload state and peer checks when staking (default: false)", ArgsManager::ALLOW_ANY, OptionsCategory::OPTIONS);
     argsman.AddArg("-maxstakingvalue=<n>", "Maximum value of coins to use for staking, 0 for no limit (default: 0)", ArgsManager::ALLOW_ANY, OptionsCategory::OPTIONS);
 
@@ -809,6 +823,11 @@ bool AppInitBasicSetup(const ArgsManager& args)
 #ifdef WIN32
     // Enable heap terminate-on-corruption
     HeapSetInformation(nullptr, HeapEnableTerminationOnCorruption, nullptr, 0);
+    // MateableCoin: use 1 ms timer resolution. The default Windows timer ticks
+    // every ~15.6 ms, so every short wait between threads (validation queue,
+    // scheduler, message handler) can stall to the next tick. With millions of
+    // small blocks that per-block stall dominated initial sync on Windows.
+    timeBeginPeriod(1);
 #endif
     if (!InitShutdownState()) {
         return InitError(Untranslated("Initializing wait-for-shutdown state failed."));
@@ -1124,7 +1143,13 @@ bool AppInitMain(NodeContext& node, interfaces::BlockAndHeaderTipInfo* tip_info)
 
     // Deferred initialization of chainwork_db
     fs::path dataDir = gArgs.GetDataDirNet();
-    chainwork_db.Initialize(dataDir / "chainworkdb", 4194304, false, false);
+    // v24.1.2: the old height-keyed cache ("chainworkdb") could hold values of
+    // stale blocks; it is replaced by a hash-keyed cache and removed.
+    if (fs::exists(dataDir / "chainworkdb")) {
+        LogPrintf("Removing old height-keyed chain work cache %s (rebuilt keyed by block hash)\n", fs::PathToString(dataDir / "chainworkdb"));
+        fs::remove_all(dataDir / "chainworkdb");
+    }
+    chainwork_db.Initialize(dataDir / "chainworkdb2", 64 << 20, false, false);
 
 
     auto opt_max_upload = ParseByteUnits(args.GetArg("-maxuploadtarget", DEFAULT_MAX_UPLOAD_TARGET), ByteUnit::M);
@@ -1483,6 +1508,14 @@ bool AppInitMain(NodeContext& node, interfaces::BlockAndHeaderTipInfo* tip_info)
         node.chainman = std::make_unique<ChainstateManager>(chainman_opts);
         ChainstateManager& chainman = *node.chainman;
 
+        // -blocksxor: set up the blk/rev*.dat XOR key before any block file is touched.
+        {
+            std::string xor_error;
+            if (!node::InitBlocksXorKey(args.GetBoolArg("-blocksxor", node::DEFAULT_XOR_BLOCKSDIR), xor_error)) {
+                return InitError(Untranslated(xor_error));
+            }
+        }
+
         node::ChainstateLoadOptions options;
         options.mempool = Assert(node.mempool.get());
         options.reindex = node::fReindex;
@@ -1836,6 +1869,10 @@ bool AppInitMain(NodeContext& node, interfaces::BlockAndHeaderTipInfo* tip_info)
     if (node.wallet_loader && node.wallet_loader->context()) {
         stakeman = std::thread(&stakeman_handler, std::ref(*node.wallet_loader->context()), std::ref(chainman), node.connman.get());
         StartWalletFetchThread();
+        if (args.GetBoolArg("-staking", false)) {
+            LogPrintf("-staking=1: starting staking automatically\n");
+            stakeman_request_start();
+        }
     }
 #endif
 

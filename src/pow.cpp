@@ -9,6 +9,11 @@
 #include <chain.h>
 #include <primitives/block.h>
 #include <uint256.h>
+#include <crypto/common.h>
+#include <sync.h>
+
+#include <array>
+#include <map>
 
 unsigned int GetNextWorkRequiredLegacy(const CBlockIndex* pindexLast, const CBlockHeader *pblock, const Consensus::Params& params)
 {
@@ -86,6 +91,102 @@ unsigned int CalculateNextWorkRequired(const CBlockIndex* pindexLast, int64_t nF
     return bnNew.GetCompact();
 }
 
+namespace {
+// ---------------------------------------------------------------------------
+// Fast, bit-for-bit exact version of the per-algo "make it easier" loop in
+// GetNextWorkRequiredMultiAlgo:
+//
+//     for (i = 0; i < n; i++) { bnNew *= (100 + adj); bnNew /= 100; }
+//
+// For an algo that has not been mined for a long time n is the size of that
+// gap (hundreds of thousands of blocks), and GetBlockProof() evaluates this
+// for every algo on every header, which is what made header sync crawl.
+//
+// Exactness: arith_uint256::operator*=(uint32_t) multiplies the 8 32-bit
+// limbs and drops the final carry (i.e. it is modulo 2^256), and
+// operator/=(arith_uint256(100)) is plain floor division. MulMod256DivSmall()
+// performs exactly those two integer operations on the same limbs (the
+// division as schoolbook long division by a small divisor, which has the same
+// unique integer result), so each step is identical to the original. On top
+// of that, results are memoized per starting value: f^n(x0) is continued from
+// a remembered f^k(x0), k <= n, which is just function composition.
+// Consensus results are unchanged; only the time to compute them is.
+// ---------------------------------------------------------------------------
+using Limbs = std::array<uint32_t, 8>;
+
+Limbs ToLimbs(const arith_uint256& a)
+{
+    const uint256 u = ArithToUint256(a);
+    Limbs l;
+    for (int i = 0; i < 8; i++) l[i] = ReadLE32(u.begin() + 4 * i);
+    return l;
+}
+
+arith_uint256 FromLimbs(const Limbs& l)
+{
+    uint256 u;
+    for (int i = 0; i < 8; i++) WriteLE32(u.begin() + 4 * i, l[i]);
+    return UintToArith256(u);
+}
+
+inline void MulMod256DivSmall(Limbs& x, uint32_t mul, uint32_t div)
+{
+    uint64_t carry = 0;
+    for (int i = 0; i < 8; i++) {
+        const uint64_t n = carry + (uint64_t)mul * x[i];
+        x[i] = (uint32_t)n;
+        carry = n >> 32; // final carry dropped: modulo 2^256, like operator*=(uint32_t)
+    }
+    uint64_t rem = 0;
+    for (int i = 7; i >= 0; i--) {
+        const uint64_t cur = (rem << 32) | x[i];
+        x[i] = (uint32_t)(cur / div);
+        rem = cur % div;
+    }
+}
+
+struct EasierMemo {
+    int steps;
+    Limbs value;
+};
+Mutex g_easier_memo_mutex;
+std::map<std::pair<uint256, uint32_t>, EasierMemo> g_easier_memo GUARDED_BY(g_easier_memo_mutex);
+constexpr size_t EASIER_MEMO_MAX_ENTRIES = 50000;
+
+arith_uint256 ApplyEasierSteps(const arith_uint256& start, uint32_t mul, int steps)
+{
+    const auto key = std::make_pair(ArithToUint256(start), mul);
+    LOCK(g_easier_memo_mutex);
+    Limbs v;
+    int done = 0;
+    auto it = g_easier_memo.find(key);
+    if (it != g_easier_memo.end() && it->second.steps <= steps) {
+        v = it->second.value;
+        done = it->second.steps;
+    } else {
+        v = ToLimbs(start);
+    }
+    for (; done < steps; done++) MulMod256DivSmall(v, mul, 100);
+    if (g_easier_memo.size() >= EASIER_MEMO_MAX_ENTRIES) g_easier_memo.clear();
+    g_easier_memo[key] = EasierMemo{steps, v};
+    return FromLimbs(v);
+}
+} // namespace
+
+arith_uint256 MultiAlgoEasierStepsNaive(arith_uint256 bn, int local_adjustment, int steps)
+{
+    for (int i = 0; i < steps; i++) {
+        bn *= (100 + local_adjustment);
+        bn /= 100;
+    }
+    return bn;
+}
+
+arith_uint256 MultiAlgoEasierStepsFast(const arith_uint256& bn, int local_adjustment, int steps)
+{
+    return ApplyEasierSteps(bn, (uint32_t)(100 + local_adjustment), steps);
+}
+
 unsigned int GetNextWorkRequiredMultiAlgo(const CBlockIndex* pindexLast, const CBlockHeader *pblock, const Consensus::Params& params, int algoNum)
 {
     // find first block in averaging interval
@@ -126,10 +227,9 @@ unsigned int GetNextWorkRequiredMultiAlgo(const CBlockIndex* pindexLast, const C
         }
     } else if (nAdjustments < 0) //make it easier
     {
-        for (int i = 0; i < -nAdjustments; i++) {
-            bnNew *= (100 + params.nLocalTargetAdjustment);
-            bnNew /= 100;
-        }
+        // Same result as repeating {bnNew *= (100 + adj); bnNew /= 100;}
+        // -nAdjustments times, computed fast (see MulMod256DivSmall above).
+        bnNew = MultiAlgoEasierStepsFast(bnNew, params.nLocalTargetAdjustment, -nAdjustments);
     }
 
     if (bnNew > UintToArith256(Params().GetConsensus().powLimit)) {

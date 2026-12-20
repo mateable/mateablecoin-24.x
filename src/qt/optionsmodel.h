@@ -75,6 +75,7 @@ public:
         Server,                 // bool
         EnablePSBTControls,     // bool
         MaxStakingValue,
+        StakeMaxAge,            // int (days, 0 = no limit)
         MaxDebugLogSize,        // int (MB, 0 = unlimited)
         OptionIDRowCount,
     };

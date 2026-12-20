@@ -278,6 +278,7 @@ void OptionsDialog::setMapper()
 
     /* Staking */
     mapper->addMapping(ui->maxStakingValue, OptionsModel::MaxStakingValue);
+    mapper->addMapping(ui->stakeMaxAge, OptionsModel::StakeMaxAge);
 
     /* Network */
     mapper->addMapping(ui->mapPortUpnp, OptionsModel::MapPortUPnP);

@@ -6,6 +6,7 @@
 #ifndef BITCOIN_POW_H
 #define BITCOIN_POW_H
 
+#include <arith_uint256.h>
 #include <consensus/params.h>
 #include <multialgo.h>
 
@@ -38,5 +39,10 @@ bool CheckProofOfWork(uint256 hash, unsigned int nBits, const Consensus::Params&
  * such as regtest/testnet.
  */
 bool PermittedDifficultyTransition(const Consensus::Params& params, int64_t height, uint32_t old_nbits, uint32_t new_nbits);
+
+
+/** Multi-algo "make it easier" retarget steps: naive reference and fast exact version (same result). */
+arith_uint256 MultiAlgoEasierStepsNaive(arith_uint256 bn, int local_adjustment, int steps);
+arith_uint256 MultiAlgoEasierStepsFast(const arith_uint256& bn, int local_adjustment, int steps);
 
 #endif // BITCOIN_POW_H

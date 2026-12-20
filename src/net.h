@@ -199,7 +199,9 @@ public:
     int nVersion;
     std::string cleanSubVer;
     bool fInbound;
+    // We requested high bandwidth connection to peer
     bool m_bip152_highbandwidth_to;
+    // Peer requested high bandwidth connection
     bool m_bip152_highbandwidth_from;
     int m_starting_height;
     uint64_t nSendBytes;
@@ -417,6 +419,8 @@ public:
     const uint64_t nKeyedNetGroup;
     std::atomic_bool fPauseRecv{false};
     std::atomic_bool fPauseSend{false};
+    /** When fPauseSend last changed from false to true */
+    std::atomic<std::chrono::seconds> m_pause_send_since{std::chrono::seconds{0}};
 
     bool IsOutboundOrBlockRelayConn() const {
         switch (m_conn_type) {

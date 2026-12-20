@@ -42,7 +42,16 @@ std::optional<bilingual_str> ApplyArgsManOptions(const ArgsManager& argsman, con
 {
     mempool_opts.check_ratio = argsman.GetIntArg("-checkmempool", mempool_opts.check_ratio);
 
-    if (auto mb = argsman.GetIntArg("-maxmempool")) mempool_opts.max_size_bytes = *mb * 1'000'000;
+    if (auto mb = argsman.GetIntArg("-maxmempool")) {
+        // CVE-2025-46597: on 32-bit systems a huge mempool could let a >1GB
+        // compact block be reconstructed, overflowing the block size check
+        // when writing it to disk. Cap the mempool there (upstream #32530).
+        constexpr int MAX_32BIT_MEMPOOL_MB{500};
+        if (sizeof(void*) == 4 && *mb > MAX_32BIT_MEMPOOL_MB) {
+            return strprintf(Untranslated("-maxmempool is set to %i but can't be over %i MB on 32-bit systems"), *mb, MAX_32BIT_MEMPOOL_MB);
+        }
+        mempool_opts.max_size_bytes = *mb * 1'000'000;
+    }
 
     if (auto hours = argsman.GetIntArg("-mempoolexpiry")) mempool_opts.expiry = std::chrono::hours{*hours};
 

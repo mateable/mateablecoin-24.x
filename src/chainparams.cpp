@@ -178,8 +178,8 @@ public:
         consensus.vDeployments[Consensus::DEPLOYMENT_TAPROOT].min_activation_height = 4000000; // Activate at SegWit fork height
 
 
-        consensus.nMinimumChainWork = uint256S("0x0000000000000000000000000000000000000000000000002dfa95b2102058d");  //yescrypt
-        consensus.defaultAssumeValid = uint256S("0x7f5e46e925f98d74ff7b19902f334dcba22f23f8bc360686c27888726a1d1b95");  //block 2500000
+        consensus.nMinimumChainWork = uint256S("0x0000000000000000000000000000000000000000000000000342fab3de3d998d");  // block 4800000 (lowest value reported by our nodes; nodes differ slightly, see chainwork_db)
+        consensus.defaultAssumeValid = uint256S("0xa2044ad2a5ea8bf94ae5b6360ce68535eabc754a49731738bdc5a6e30c1b22a0");  // block 4850000
 
         /**
          * The message start string is designed to be unlikely to occur in normal data.
@@ -251,6 +251,7 @@ public:
                 {2500000, uint256S("0x7f5e46e925f98d74ff7b19902f334dcba22f23f8bc360686c27888726a1d1b95")},
                 {3500000, uint256S("0xad231eac32f67af7f549b04eca78c3abbe0a544be4545eb7f4d8f946a2d2db1b")},
                 {4300000, uint256S("0xaa5a223d183dfc6b663b1522c9b0e73af6bc15b0ee541b3817ce9826c464016c")},
+                {4800000, uint256S("0xef191e1f398a0cdc6ab32919df077fd563771cc086f8a6286a9203dd01b23b12")},
 
             }
         };
@@ -261,9 +262,9 @@ public:
 
         chainTxData = ChainTxData{
             // Data from RPC: getchaintxstats 4096 00000000000000000009c97098b5295f7e5f183ac811fb5d1534040adb93cabd
-            .nTime    = 1658034247,
-            .nTxCount = 0,
-            .dTxRate  = 0,
+            .nTime    = 1797058018,
+            .nTxCount = 6859861,
+            .dTxRate  = 0.05472119373672337,
         };
     }
 };

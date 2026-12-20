@@ -11,7 +11,9 @@
 #include <flatfile.h>
 #include <fs.h>
 #include <hash.h>
+#include <node/interface_ui.h>
 #include <pow.h>
+#include <random.h>
 #include <reverse_iterator.h>
 #include <shutdown.h>
 #include <signet.h>
@@ -19,8 +21,11 @@
 #include <undo.h>
 #include <util/syscall_sandbox.h>
 #include <util/system.h>
+#include <util/strencodings.h>
+#include <util/translation.h>
 #include <validation.h>
 
+#include <array>
 #include <map>
 #include <unordered_map>
 
@@ -266,8 +271,21 @@ bool BlockManager::LoadBlockIndex(const Consensus::Params& consensus_params)
     std::sort(vSortedByHeight.begin(), vSortedByHeight.end(),
               CBlockIndexHeightOnlyComparator());
 
+    // Computing the multi-algo work of every block can take several minutes
+    // (the first start after upgrading rebuilds the block work cache), so show
+    // progress in the GUI splash screen and the log instead of a silent wait.
+    const size_t total_blocks{vSortedByHeight.size()};
+    size_t done_blocks{0};
+    int last_percent{-1};
+    uiInterface.ShowProgress(_("Loading block index…").translated, 0, false);
     for (CBlockIndex* pindex : vSortedByHeight) {
         if (ShutdownRequested()) return false;
+        const int percent = total_blocks ? static_cast<int>(done_blocks++ * 100 / total_blocks) : 100;
+        if (percent != last_percent) {
+            last_percent = percent;
+            uiInterface.ShowProgress(_("Loading block index…").translated, percent, false);
+            if (percent % 10 == 0) LogPrintf("Loading block index: calculating block work %d%%\n", percent);
+        }
         pindex->nChainWork = (pindex->pprev ? pindex->pprev->nChainWork : 0) + GetBlockProof(*pindex, consensus_params);
         pindex->nTimeMax = (pindex->pprev ? std::max(pindex->pprev->nTimeMax, pindex->nTime) : pindex->nTime);
 
@@ -295,6 +313,8 @@ bool BlockManager::LoadBlockIndex(const Consensus::Params& consensus_params)
             pindex->BuildSkip();
         }
     }
+    uiInterface.ShowProgress("", 100, false);
+    LogPrintf("Loading block index: calculating block work 100%%\n");
 
     return true;
 }
@@ -455,7 +475,7 @@ CBlockFileInfo* BlockManager::GetBlockFileInfo(size_t n)
 static bool UndoWriteToDisk(const CBlockUndo& blockundo, FlatFilePos& pos, const uint256& hashBlock, const CMessageHeader::MessageStartChars& messageStart)
 {
     // Open history file to append
-    CAutoFile fileout(OpenUndoFile(pos), SER_DISK, CLIENT_VERSION);
+    CAutoFile fileout(OpenUndoFile(pos), SER_DISK, CLIENT_VERSION, BlockFileXorKey());
     if (fileout.IsNull()) {
         return error("%s: OpenUndoFile failed", __func__);
     }
@@ -465,7 +485,7 @@ static bool UndoWriteToDisk(const CBlockUndo& blockundo, FlatFilePos& pos, const
     fileout << messageStart << nSize;
 
     // Write undo data
-    long fileOutPos = ftell(fileout.Get());
+    long fileOutPos = fileout.tell();
     if (fileOutPos < 0) {
         return error("%s: ftell failed", __func__);
     }
@@ -490,7 +510,7 @@ bool UndoReadFromDisk(CBlockUndo& blockundo, const CBlockIndex* pindex)
     }
 
     // Open history file to read
-    CAutoFile filein(OpenUndoFile(pos, true), SER_DISK, CLIENT_VERSION);
+    CAutoFile filein(OpenUndoFile(pos, true), SER_DISK, CLIENT_VERSION, BlockFileXorKey());
     if (filein.IsNull()) {
         return error("%s: OpenUndoFile failed", __func__);
     }
@@ -563,6 +583,78 @@ static FlatFileSeq BlockFileSeq()
 static FlatFileSeq UndoFileSeq()
 {
     return FlatFileSeq(gArgs.GetBlocksDirPath(), "rev", UNDOFILE_CHUNK_SIZE);
+}
+
+// -blocksxor: key for blk/rev*.dat files. Set once at startup by InitBlocksXorKey,
+// before any block file is opened; read-only afterwards.
+static std::vector<std::byte> g_blockfile_xor_key(8, std::byte{0});
+
+const std::vector<std::byte>& BlockFileXorKey()
+{
+    return g_blockfile_xor_key;
+}
+
+bool InitBlocksXorKey(bool use_xor, std::string& error)
+{
+    const fs::path blocks_dir{gArgs.GetBlocksDirPath()};
+    std::array<std::byte, 8> xor_key{};
+
+    // Only a brand-new blocks directory gets a random key: no block or undo files
+    // and no block index yet. Existing data keeps the all-zero key (unchanged files).
+    bool fresh{true};
+    for (const auto& entry : fs::directory_iterator(blocks_dir)) {
+        const std::string name{fs::PathToString(entry.path().filename())};
+        if (name == "index" || name.substr(0, 3) == "blk" || name.substr(0, 3) == "rev") {
+            fresh = false;
+            break;
+        }
+    }
+    if (use_xor && fresh) {
+        GetRandBytes(Span<unsigned char>{reinterpret_cast<unsigned char*>(xor_key.data()), xor_key.size()});
+    }
+
+    const fs::path xor_key_path{blocks_dir / "xor.dat"};
+    if (fs::exists(xor_key_path)) {
+        // A stored key always wins.
+        AutoFile xor_key_file{fsbridge::fopen(xor_key_path, "rb")};
+        if (xor_key_file.IsNull()) {
+            error = strprintf("Could not open %s", fs::PathToString(xor_key_path));
+            return false;
+        }
+        try {
+            xor_key_file.read(xor_key);
+        } catch (const std::exception&) {
+            error = strprintf("Could not read the XOR key from %s", fs::PathToString(xor_key_path));
+            return false;
+        }
+    } else {
+        AutoFile xor_key_file{fsbridge::fopen(xor_key_path, "wb")};
+        if (xor_key_file.IsNull()) {
+            error = strprintf("Could not create %s", fs::PathToString(xor_key_path));
+            return false;
+        }
+        try {
+            xor_key_file.write(xor_key);
+        } catch (const std::exception&) {
+            error = strprintf("Could not write the XOR key to %s", fs::PathToString(xor_key_path));
+            return false;
+        }
+        if (!FileCommit(xor_key_file.Get())) {
+            error = strprintf("Could not save %s", fs::PathToString(xor_key_path));
+            return false;
+        }
+    }
+
+    if (!use_xor && xor_key != decltype(xor_key){}) {
+        error = strprintf("The block files in %s are obfuscated with a random XOR key (%s), so -blocksxor=0 is not possible. "
+                          "Remove -blocksxor=0, or start with a new, empty blocks directory.",
+                          fs::PathToString(blocks_dir), HexStr(xor_key));
+        return false;
+    }
+
+    g_blockfile_xor_key.assign(xor_key.begin(), xor_key.end());
+    LogPrintf("Using obfuscation key for blocksdir *.dat files (%s): '%s'\n", fs::PathToString(blocks_dir), HexStr(xor_key));
+    return true;
 }
 
 FILE* OpenBlockFile(const FlatFilePos& pos, bool fReadOnly)
@@ -661,7 +753,7 @@ bool BlockManager::FindUndoPos(BlockValidationState& state, int nFile, FlatFileP
 static bool WriteBlockToDisk(const CBlock& block, FlatFilePos& pos, const CMessageHeader::MessageStartChars& messageStart)
 {
     // Open history file to append
-    CAutoFile fileout(OpenBlockFile(pos), SER_DISK, CLIENT_VERSION);
+    CAutoFile fileout(OpenBlockFile(pos), SER_DISK, CLIENT_VERSION, BlockFileXorKey());
     if (fileout.IsNull()) {
         return error("WriteBlockToDisk: OpenBlockFile failed");
     }
@@ -671,7 +763,7 @@ static bool WriteBlockToDisk(const CBlock& block, FlatFilePos& pos, const CMessa
     fileout << messageStart << nSize;
 
     // Write block
-    long fileOutPos = ftell(fileout.Get());
+    long fileOutPos = fileout.tell();
     if (fileOutPos < 0) {
         return error("WriteBlockToDisk: ftell failed");
     }
@@ -716,7 +808,7 @@ bool ReadBlockFromDisk(CBlock& block, const FlatFilePos& pos, const Consensus::P
     block.SetNull();
 
     // Open history file to read
-    CAutoFile filein(OpenBlockFile(pos, true), SER_DISK, CLIENT_VERSION);
+    CAutoFile filein(OpenBlockFile(pos, true), SER_DISK, CLIENT_VERSION, BlockFileXorKey());
     if (filein.IsNull()) {
         return error("ReadBlockFromDisk: OpenBlockFile failed for %s", pos.ToString());
     }
@@ -728,18 +820,15 @@ bool ReadBlockFromDisk(CBlock& block, const FlatFilePos& pos, const Consensus::P
         return error("%s: Deserialize or I/O error - %s at %s", __func__, e.what(), pos.ToString());
     }
 
-    // Check the header
-    bool isPoS = block.IsProofOfStake();
-    if (!isPoS) {
-        bool already_checked = (pindex && (pindex->nStatus & BLOCK_POW_CHECKED));
-        if (!already_checked) {
-            if (!CheckProofOfWork(block.GetPoWHash(), block.nBits, consensusParams)) {
-                return error("ReadBlockFromDisk: Errors in block header at %s", pos.ToString());
-            }
-            if (pindex) {
-                LOCK(cs_main);
-                const_cast<CBlockIndex*>(pindex)->nStatus |= BLOCK_POW_CHECKED;
-            }
+    // Check the header. When the block is read for a known block index entry,
+    // the caller compares the block hash with the index, which already detects
+    // a corrupted header; the proof of work itself is verified once per block
+    // (when its header is accepted, or in ConnectBlock during initial sync), so
+    // it is not recomputed here. Multi-algo PoW hashes are expensive and blocks
+    // are read back from disk many times during sync.
+    if (!pindex && !block.IsProofOfStake()) {
+        if (!CheckProofOfWork(block.GetPoWHash(), block.nBits, consensusParams)) {
+            return error("ReadBlockFromDisk: Errors in block header at %s", pos.ToString());
         }
     }
 
@@ -769,7 +858,7 @@ bool ReadRawBlockFromDisk(std::vector<uint8_t>& block, const FlatFilePos& pos, c
 {
     FlatFilePos hpos = pos;
     hpos.nPos -= 8; // Seek back 8 bytes for meta header
-    CAutoFile filein(OpenBlockFile(hpos, true), SER_DISK, CLIENT_VERSION);
+    CAutoFile filein(OpenBlockFile(hpos, true), SER_DISK, CLIENT_VERSION, BlockFileXorKey());
     if (filein.IsNull()) {
         return error("%s: OpenBlockFile failed for %s", __func__, pos.ToString());
     }
@@ -859,7 +948,7 @@ void ThreadImport(ChainstateManager& chainman, std::vector<fs::path> vImportFile
                     break; // This error is logged in OpenBlockFile
                 }
                 LogPrintf("Reindexing block file blk%05u.dat...\n", (unsigned int)nFile);
-                chainman.ActiveChainstate().LoadExternalBlockFile(file, &pos, &blocks_with_unknown_parent);
+                chainman.ActiveChainstate().LoadExternalBlockFile(file, &pos, &blocks_with_unknown_parent, BlockFileXorKey());
                 if (ShutdownRequested()) {
                     LogPrintf("Shutdown requested. Exit %s\n", __func__);
                     return;

@@ -477,10 +477,24 @@ bool SelectCoinsForStaking(wallet::CWallet* wallet, CAmount nTargetValue, std::s
     nValueRet = 0;
     CAmount nMaxValue = wallet->nMaxStakingValue;
 
+    // Wallet policy only (not a consensus rule): by default the staker skips
+    // coins older than nStakeMaxAge (30 days). -stakemaxage=<days> changes the
+    // limit, -stakemaxage=0 removes it so coins of any age can stake.
+    const int64_t stake_max_age_days = gArgs.GetIntArg("-stakemaxage", params.nStakeMaxAge / (24 * 60 * 60));
+    const int64_t stake_max_age = stake_max_age_days <= 0 ? 0 : stake_max_age_days * 24 * 60 * 60;
+
     for (const auto& output : vCoins) {
         const auto& txout = output.txout;
-        int input_age = GetTime() - output.time;
-        if (input_age < params.nStakeMinAge || input_age > params.nStakeMaxAge) {
+        // A stake must spend a coin that is already in a block (CheckKernel looks
+        // it up in the UTXO set). Skip unconfirmed wallet coins (e.g. our own
+        // change still in the mempool) instead of letting CheckKernel reject
+        // them and log "ERROR: CheckKernel: prevout not found" every round.
+        if (output.depth < 1) {
+            LogPrint(BCLog::POS, "not using %s: unconfirmed\n", txout.ToString());
+            continue;
+        }
+        int64_t input_age = GetTime() - output.time;
+        if (input_age < params.nStakeMinAge || (stake_max_age > 0 && input_age > stake_max_age)) {
             LogPrint(BCLog::POS, "not using %s: age params not met\n", txout.ToString());
             continue;
         }

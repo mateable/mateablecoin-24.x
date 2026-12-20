@@ -985,12 +985,13 @@ bool MemPoolAccept::PolicyScriptChecks(const ATMPArgs& args, Workspace& ws)
     // Check input scripts and signatures.
     // This is done last to help prevent CPU exhaustion denial-of-service attacks.
     if (!CheckInputScripts(tx, state, m_view, scriptVerifyFlags, true, false, ws.m_precomputed_txdata)) {
-        // SCRIPT_VERIFY_CLEANSTACK requires SCRIPT_VERIFY_WITNESS, so we
-        // need to turn both off, and compare against just turning off CLEANSTACK
-        // to see if the failure is specifically due to witness validation.
-        TxValidationState state_dummy; // Want reported failures to be from first CheckInputScripts
-        if (!tx.HasWitness() && CheckInputScripts(tx, state_dummy, m_view, scriptVerifyFlags & ~(SCRIPT_VERIFY_WITNESS | SCRIPT_VERIFY_CLEANSTACK), true, false, ws.m_precomputed_txdata) &&
-                !CheckInputScripts(tx, state_dummy, m_view, scriptVerifyFlags & ~SCRIPT_VERIFY_CLEANSTACK, true, false, ws.m_precomputed_txdata)) {
+        // Detect a failure due to a missing witness so that p2p code can handle
+        // rejection caching appropriately. This used to re-run all script
+        // checks twice with different flags, which an attacker could use to
+        // make each crafted transaction cost several times more CPU
+        // (CVE-2025-46598, upstream bitcoin/bitcoin#33105); a structural
+        // check of the spent outputs gives the same answer cheaply.
+        if (!tx.HasWitness() && SpendsWitnessProgram(tx, m_view)) {
             // Only the witness is missing, so the transaction itself may be fine.
             state.Invalid(TxValidationResult::TX_WITNESS_STRIPPED,
                     state.GetRejectReason(), state.GetDebugMessage());
@@ -1788,10 +1789,14 @@ bool CheckInputScripts(const CTransaction& tx, TxValidationState& state,
                 // splitting the network between upgraded and
                 // non-upgraded nodes by banning CONSENSUS-failing
                 // data providers.
-                CScriptCheck check2(txdata.m_spent_outputs[i], tx, i,
-                        flags & ~STANDARD_NOT_MANDATORY_VERIFY_FLAGS, cacheSigStore, &txdata);
-                if (check2())
-                    return state.Invalid(TxValidationResult::TX_NOT_STANDARD, strprintf("non-mandatory-script-verify-flag (%s)", ScriptErrorString(check.GetScriptError())));
+                //
+                // We no longer re-run the scripts with only the mandatory
+                // flags to classify the failure: that doubled the CPU cost of
+                // every rejected transaction (CVE-2025-46598, upstream
+                // bitcoin/bitcoin#33050). Any failure under policy flags is
+                // treated as non-standard; block validation never uses these
+                // flags, so block validity is unaffected.
+                return state.Invalid(TxValidationResult::TX_NOT_STANDARD, strprintf("non-mandatory-script-verify-flag (%s)", ScriptErrorString(check.GetScriptError())));
             }
             // MANDATORY flag failures correspond to
             // TxValidationResult::TX_CONSENSUS. Because CONSENSUS
@@ -2037,6 +2042,24 @@ bool Chainstate::ConnectBlock(const CBlock& block, BlockValidationState& state, 
     // is enforced in ContextualCheckBlockHeader(); we wouldn't want to
     // re-enforce that rule here (at least until we make it impossible for
     // m_adjusted_time_callback() to go backward).
+    // Proof of work is not verified on headers during initial sync (to keep
+    // header sync fast). Verify it exactly once per PoW block before the block
+    // is connected. Blocks that a hard-coded checkpoint builds on are skipped:
+    // the checkpoint hash commits to every header below it, so they cannot be
+    // forged.
+    if (!fJustCheck && !block.IsProofOfStake() && !(pindex->nStatus & BLOCK_POW_CHECKED)) {
+        bool committed_by_checkpoint{false};
+        if (fCheckpointsEnabled) {
+            const CBlockIndex* pcheckpoint = m_blockman.GetLastCheckpoint(m_params.Checkpoints());
+            committed_by_checkpoint = pcheckpoint && pindex->nHeight <= pcheckpoint->nHeight &&
+                                      pcheckpoint->GetAncestor(pindex->nHeight) == pindex;
+        }
+        if (!committed_by_checkpoint && !CheckProofOfWork(block.GetPoWHash(), block.nBits, m_params.GetConsensus())) {
+            return state.Invalid(BlockValidationResult::BLOCK_INVALID_HEADER, "high-hash", "proof of work failed");
+        }
+        pindex->nStatus |= BLOCK_POW_CHECKED;
+    }
+
     if (!CheckBlock(block, state, m_params.GetConsensus(), !fJustCheck, !fJustCheck)) {
         if (state.GetResult() == BlockValidationResult::BLOCK_MUTATED) {
             // We don't write down blocks to disk if they may have been
@@ -2218,8 +2241,12 @@ bool Chainstate::ConnectBlock(const CBlock& block, BlockValidationState& state, 
     // in multiple threads). Preallocate the vector size so a new allocation
     // doesn't invalidate pointers into the vector, and keep txsdata in scope
     // for as long as `control`.
-    CCheckQueueControl<CScriptCheck> control(fScriptChecks && g_parallel_script_checks ? &scriptcheckqueue : nullptr);
+    // txsdata MUST be declared before control: locals are destroyed in reverse
+    // order, so control's destructor (which may still run queued script checks
+    // when we return early on an invalid block) must run while txsdata is still
+    // alive. The opposite order is a use-after-free (CVE-2024-52911).
     std::vector<PrecomputedTransactionData> txsdata(block.vtx.size());
+    CCheckQueueControl<CScriptCheck> control(fScriptChecks && g_parallel_script_checks ? &scriptcheckqueue : nullptr);
 
     std::vector<int> prevheights;
     CAmount nFees = 0;
@@ -2636,7 +2663,12 @@ void Chainstate::UpdateTip(const CBlockIndex* pindexNew)
             }
         }
     }
-    UpdateTipLog(coins_tip, pindexNew, m_params, __func__, "", warning_messages.original);
+    // During initial sync, logging every block writes millions of nearly identical lines.
+    // Log each block only with -debug=validation (or every 1000 blocks for progress);
+    // once synced, every new block is logged as before.
+    if (!IsInitialBlockDownload() || LogAcceptCategory(BCLog::VALIDATION, BCLog::Level::Debug) || pindexNew->nHeight % 1000 == 0) {
+        UpdateTipLog(coins_tip, pindexNew, m_params, __func__, "", warning_messages.original);
+    }
 }
 
 /** Disconnect m_chain's tip.
@@ -2814,7 +2846,10 @@ bool Chainstate::ConnectTip(BlockValidationState& state, CBlockIndex* pindexNew,
     LogPrint(BCLog::BENCH, "  - Writing chainstate: %.2fms [%.2fs (%.2fms/blk)]\n", (nTime5 - nTime4) * MILLI, nTimeChainState * MICRO, nTimeChainState * MILLI / nBlocksTotal);
     // Remove conflicting transactions from the mempool.;
     if (m_mempool) {
-        m_mempool->removeForBlock(blockConnecting.vtx, pindexNew->nHeight);
+        // During initial sync the fee estimator has nothing to learn (it only learns from
+        // transactions it saw waiting in our mempool), but its per-block bookkeeping costs
+        // a lot across millions of blocks. Skip it until we are caught up.
+        m_mempool->removeForBlock(blockConnecting.vtx, pindexNew->nHeight, /*update_fee_estimator=*/!IsInitialBlockDownload());
         disconnectpool.removeForBlock(blockConnecting.vtx);
     }
     // Update m_chain & related variables.
@@ -3728,6 +3763,30 @@ static bool ContextualCheckBlockHeader(const CBlockHeader& block, BlockValidatio
  *  in ConnectBlock().
  *  Note that -reindex-chainstate skips the validation that happens here!
  */
+bool IsBlockWitnessMalleated(const CBlock& block, bool expect_witness_commitment)
+{
+    // Same rules as the witness section of ContextualCheckBlock, usable before
+    // the block is connected (e.g. right after compact block reconstruction).
+    bool have_witness_commitment = false;
+    if (expect_witness_commitment && !block.vtx.empty() && block.vtx[0]->IsCoinBase()) {
+        int commitpos = GetWitnessCommitmentIndex(block);
+        if (commitpos != NO_WITNESS_COMMITMENT) {
+            const auto& witness_stack = block.vtx[0]->vin[0].scriptWitness.stack;
+            if (witness_stack.size() != 1 || witness_stack[0].size() != 32) return true;
+            uint256 hashWitness = BlockWitnessMerkleRoot(block, nullptr);
+            CHash256().Write(hashWitness).Write(witness_stack[0]).Finalize(hashWitness);
+            if (memcmp(hashWitness.begin(), &block.vtx[0]->vout[commitpos].scriptPubKey[6], 32)) return true;
+            have_witness_commitment = true;
+        }
+    }
+    if (!have_witness_commitment) {
+        for (const auto& tx : block.vtx) {
+            if (tx->HasWitness()) return true;
+        }
+    }
+    return false;
+}
+
 static bool ContextualCheckBlock(const CBlock& block, BlockValidationState& state, const ChainstateManager& chainman, const CBlockIndex* pindexPrev)
 {
     const int nHeight = pindexPrev == nullptr ? 0 : pindexPrev->nHeight + 1;
@@ -4538,7 +4597,8 @@ bool Chainstate::LoadGenesisBlock()
 void Chainstate::LoadExternalBlockFile(
     FILE* fileIn,
     FlatFilePos* dbp,
-    std::multimap<uint256, FlatFilePos>* blocks_with_unknown_parent)
+    std::multimap<uint256, FlatFilePos>* blocks_with_unknown_parent,
+    std::vector<std::byte> xor_key)
 {
     AssertLockNotHeld(m_chainstate_mutex);
 
@@ -4550,7 +4610,7 @@ void Chainstate::LoadExternalBlockFile(
     int nLoaded = 0;
     try {
         // This takes over fileIn and calls fclose() on it in the CBufferedFile destructor
-        CBufferedFile blkdat(fileIn, 2*MAX_BLOCK_SERIALIZED_SIZE, MAX_BLOCK_SERIALIZED_SIZE+8, SER_DISK, CLIENT_VERSION);
+        CBufferedFile blkdat(fileIn, 2*MAX_BLOCK_SERIALIZED_SIZE, MAX_BLOCK_SERIALIZED_SIZE+8, SER_DISK, CLIENT_VERSION, std::move(xor_key));
         uint64_t nRewind = blkdat.GetPos();
         while (!blkdat.eof()) {
             if (ShutdownRequested()) return;

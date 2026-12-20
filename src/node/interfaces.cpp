@@ -380,7 +380,13 @@ public:
     std::unique_ptr<Handler> handleNotifyBlockTip(NotifyBlockTipFn fn) override
     {
         return MakeHandler(::uiInterface.NotifyBlockTip_connect([fn](SynchronizationState sync_state, const CBlockIndex* block) {
-            fn(sync_state, BlockTip{block->nHeight, block->GetBlockTime(), block->GetBlockHash(), block->GetBlockPoWHash(), GetAlgoNameByIndex(block)},
+            // GetBlockPoWHash() runs the block's multi-algo PoW hash (scrypt,
+            // ghostrider, ...), and this fires for every block. During initial
+            // sync the GUI only refreshes a few times per second, so computing it
+            // per block made the Qt wallet sync 2x+ slower than mateabled. The
+            // hash is display-only here: skip it until the node is in sync.
+            const uint256 pow_hash{sync_state == SynchronizationState::INIT_DOWNLOAD ? uint256{} : block->GetBlockPoWHash()};
+            fn(sync_state, BlockTip{block->nHeight, block->GetBlockTime(), block->GetBlockHash(), pow_hash, GetAlgoNameByIndex(block)},
                 GuessVerificationProgress(Params().TxData(), block));
         }));
     }

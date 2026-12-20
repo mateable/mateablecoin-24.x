@@ -332,8 +332,10 @@ void BitcoinGUI::createActions()
     optionsAction->setMenuRole(QAction::PreferencesRole);
     optionsAction->setEnabled(false);
 
-    toggleStakingAction = new QAction(tr("Enable staking..."), this);
-    toggleStakingAction->setStatusTip(tr("Enable staking on current wallet"));
+    // Staking starts automatically at startup when -staking=1 is set; show the matching state.
+    m_is_staking = gArgs.GetBoolArg("-staking", false);
+    toggleStakingAction = new QAction(m_is_staking ? tr("Disable staking...") : tr("Enable staking..."), this);
+    toggleStakingAction->setStatusTip(m_is_staking ? tr("Disable staking on current wallet") : tr("Enable staking on current wallet"));
     toggleStakingAction->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_T));
     encryptWalletAction = new QAction(tr("&Encrypt Wallet…"), this);
     encryptWalletAction->setStatusTip(tr("Encrypt the private keys that belong to your wallet"));
