@@ -2,6 +2,7 @@
 // Distributed under the MIT software license, see the accompanying
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
+#include <shutdown.h>
 #include <qt/stakingpage.h>
 
 #include <interfaces/wallet.h>
@@ -211,6 +212,7 @@ void StakingPage::showEvent(QShowEvent* event)
 
 void StakingPage::updateStatus()
 {
+    if (ShutdownRequested()) return; // closing: wallet models are being freed, don't touch them
     if (!m_model) return;
     interfaces::Wallet& w = m_model->wallet();
     m_title->setText(tr("Wallet: <b>%1</b>").arg(GUIUtil::HtmlEscape(m_model->getDisplayName())));
@@ -244,6 +246,7 @@ void StakingPage::updateStatus()
 
 void StakingPage::updateNumbers()
 {
+    if (ShutdownRequested()) return; // closing: wallet models are being freed, don't touch them
     if (!m_model || !m_model->getOptionsModel()) return;
     const BitcoinUnit unit = m_model->getOptionsModel()->getDisplayUnit();
     auto fmt = [unit](CAmount a) { return BitcoinUnits::formatWithUnit(unit, a, false, BitcoinUnits::SeparatorStyle::ALWAYS); };

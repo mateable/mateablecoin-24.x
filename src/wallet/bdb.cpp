@@ -12,6 +12,7 @@
 #include <util/translation.h>
 
 #include <stdint.h>
+#include <system_error>
 
 #ifndef WIN32
 #include <sys/stat.h>
@@ -568,7 +569,15 @@ void BerkeleyEnvironment::Flush(bool fShutdown)
                 dbenv->log_archive(&listp, DB_ARCH_REMOVE);
                 Close();
                 if (!fMockDb) {
-                    fs::remove_all(fs::PathFromString(strPath) / "database");
+                    // The log folder is only scratch space once the environment is closed. If it can't
+                    // be deleted (seen on Windows: "Input/output error"), log it and carry on instead of
+                    // throwing out of shutdown, which killed the program after the wallet was saved.
+                    std::error_code ec;
+                    fs::remove_all(fs::PathFromString(strPath) / "database", ec);
+                    if (ec) {
+                        LogPrintf("BerkeleyEnvironment::Flush: could not remove %s: %s (harmless, wallet already saved)\n",
+                                  fs::PathToString(fs::PathFromString(strPath) / "database"), ec.message());
+                    }
                 }
             }
         }

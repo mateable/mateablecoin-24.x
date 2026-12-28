@@ -2,6 +2,7 @@
 // Distributed under the MIT software license, see the accompanying
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
+#include <shutdown.h>
 #include <qt/bitcoingui.h>
 
 #include <qt/bitcoinunits.h>
@@ -1128,6 +1129,8 @@ void BitcoinGUI::gotoLoadPSBT(bool from_clipboard)
 
 void BitcoinGUI::updateNetworkState()
 {
+    // a queued "connections changed" signal can arrive after shutdown has cleared the client model
+    if (!clientModel) return;
     int count = clientModel->getNumConnections();
     QString icon;
     switch(count)
@@ -1534,6 +1537,7 @@ static int64_t g_stakingEtaSeconds = 0;
 
 void BitcoinGUI::setStakingStatus()
 {
+    if (ShutdownRequested()) return; // closing: wallet models are being freed, don't touch them
     // keep the menu in step with the real staking state (the dot, the menu and setstaking can all change it)
     if (m_is_staking != fStakerRunning.load() && toggleStakingAction) {
         m_is_staking = fStakerRunning;

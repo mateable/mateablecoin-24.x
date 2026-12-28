@@ -3,6 +3,7 @@
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
 #include <pos/manager.h>
+#include <shutdown.h>
 #include <qt/overviewpage.h>
 #include <qt/forms/ui_overviewpage.h>
 
@@ -361,6 +362,7 @@ void OverviewPage::setWalletModel(WalletModel *model)
 
 void OverviewPage::setStakingStatusLine()
 {
+    if (ShutdownRequested()) return; // closing: wallet models are being freed, don't touch them
     if (!walletModel) return;
     interfaces::Wallet& w = walletModel->wallet();
     QString text, color;
