@@ -555,23 +555,18 @@ void BitcoinGUI::createMenuBar()
     {
         settings->addAction(encryptWalletAction);
         settings->addAction(changePassphraseAction);
+        settings->addAction(unlockStakingOnlyAction);
         settings->addAction(lockWalletAction);
-        connect(settings, &QMenu::aboutToShow, this, [this] { if (walletFrame) updateWalletStatus(); });
+        settings->addSeparator();
+        settings->addAction(toggleStakingAction);
+        settings->addAction(stakeThisWalletAction);
+        // refresh the items (staking can also change from the console or the status dot)
+        connect(settings, &QMenu::aboutToShow, this, [this] { if (walletFrame) { updateWalletStatus(); setStakingStatus(); } });
         settings->addSeparator();
         settings->addAction(m_mask_values_action);
         settings->addSeparator();
     }
     settings->addAction(optionsAction);
-
-    if (walletFrame) {
-        // Staking gets its own menu so it isn't mixed up with the wallet password items
-        QMenu* staking = appMenuBar->addMenu(tr("Sta&king"));
-        staking->addAction(toggleStakingAction);
-        staking->addAction(stakeThisWalletAction);
-        staking->addAction(unlockStakingOnlyAction);
-        // refresh the items (staking can also change from the console or the status dot)
-        connect(staking, &QMenu::aboutToShow, this, [this] { if (walletFrame) updateWalletStatus(); setStakingStatus(); });
-    }
 
     QMenu* window_menu = appMenuBar->addMenu(tr("&Window"));
 
