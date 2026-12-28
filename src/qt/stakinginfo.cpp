@@ -4,6 +4,9 @@
 #include <chainparams.h>
 #include <node/context.h>
 #include <pos/minter.h>
+#include <pos/pos.h>
+#include <wallet/transaction.h>
+#include <algorithm>
 #include <pow.h>
 #include <sync.h>
 #include <validation.h>
@@ -48,6 +51,46 @@ bool GetStakingEligibleBalanceAndETA(wallet::CWallet* pwallet, CAmount& eligible
     double dAttemptIntervalSeconds = (double)(Params().GetStakeTimestampMask() + 1);
     etaSeconds = (int64_t)(dAttemptIntervalSeconds / dProbability);
     return true;
+}
+
+bool GetNetStakingStats(wallet::CWallet* pwallet, NetStakingStats& out)
+{
+    out = NetStakingStats{};
+    if (!pwallet) return false;
+    node::NodeContext* node_ctx = pwallet->chain().context();
+    if (!node_ctx || !node_ctx->chainman) return false;
+    LOCK(cs_main);
+    CBlockIndex* tip = node_ctx->chainman->ActiveChain().Tip();
+    if (!tip) return false;
+    out.height = tip->nHeight;
+    out.net_weight = GetPoSKernelPS(tip);
+    out.reward = GetBlockSubsidy(tip->nHeight + 1, node_ctx->chainman->GetConsensus());
+    const int64_t since = (int64_t)tip->GetBlockTime() - 86400;
+    int pos = 0;
+    for (const CBlockIndex* p = tip; p && p->GetBlockTime() >= since; p = p->pprev) {
+        if (p->IsProofOfStake()) ++pos;
+    }
+    out.pos_blocks_day = pos;
+    return true;
+}
+
+std::vector<WalletStake> GetRecentStakes(wallet::CWallet* pwallet, size_t max_count)
+{
+    std::vector<WalletStake> v;
+    if (!pwallet) return v;
+    LOCK(pwallet->cs_wallet);
+    for (const auto& it : pwallet->mapWallet) {
+        const wallet::CWalletTx& wtx = it.second;
+        if (!wtx.IsCoinStake()) continue;
+        const int depth = pwallet->GetTxDepthInMainChain(wtx);
+        if (depth <= 0) continue;
+        const CAmount reward = wallet::CachedTxGetCredit(*pwallet, wtx, wallet::ISMINE_ALL) - wallet::CachedTxGetDebit(*pwallet, wtx, wallet::ISMINE_ALL);
+        if (reward <= 0) continue;
+        v.push_back({wtx.GetTxTime(), reward, depth});
+    }
+    std::sort(v.begin(), v.end(), [](const WalletStake& a, const WalletStake& b) { return a.time > b.time; });
+    if (v.size() > max_count) v.resize(max_count);
+    return v;
 }
 
 QString FormatStakingETA(int64_t nSeconds)

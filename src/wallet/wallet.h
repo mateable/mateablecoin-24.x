@@ -967,6 +967,9 @@ public:
     //! Set when a staking-only wallet is fully unlocked (e.g. to send); the next relock
     //! (timeout or Qt after a send) goes back to staking-only instead of locking.
     std::atomic<bool> m_return_to_staking_only{false};
+    //! "Keep at least this much staking": the GUI won't send below it (0 = no limit). Saved in the wallet file.
+    std::atomic<CAmount> m_stake_reserve{0};
+    bool SetStakeReserve(CAmount amount);
     //! If m_return_to_staking_only: back to staking-only (keys stay in memory) and return true.
     bool RelockToStakingOnly();
     //! True when this thread may not sign: the wallet is unlocked for staking only and this is not the staker.

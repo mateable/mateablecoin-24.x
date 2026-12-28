@@ -75,6 +75,7 @@ extern const std::string MINVERSION;
 extern const std::string NAME;
 extern const std::string OLD_KEY;
 extern const std::string ORDERPOSNEXT;
+extern const std::string STAKERESERVE;
 extern const std::string POOL;
 extern const std::string PURPOSE;
 extern const std::string SETTINGS;
@@ -245,6 +246,7 @@ public:
     bool ReadBestBlock(CBlockLocator& locator);
 
     bool WriteOrderPosNext(int64_t nOrderPosNext);
+    bool WriteStakeReserve(CAmount amount);
 
     bool ReadPool(int64_t nPool, CKeyPool& keypool);
     bool WritePool(int64_t nPool, const CKeyPool& keypool);

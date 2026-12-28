@@ -83,6 +83,10 @@ public:
     //! Return whether the wallet is unlocked for staking only.
     virtual bool isUnlockedForStakingOnly() = 0;
 
+    //! Amount the GUI keeps staking (Send won't go below it); 0 = no limit.
+    virtual CAmount getStakeReserve() = 0;
+    virtual bool setStakeReserve(CAmount amount) = 0;
+
     //! Return whether this wallet stakes (setwalletstaking).
     virtual bool getStakingEnabled() = 0;
 

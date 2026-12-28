@@ -180,6 +180,26 @@ QLabel#labelImmature {
     font-weight: 500;
 }
 
+/* Staking tab */
+QLabel#stakingHeading {
+    color: #ffffff;
+    font-size: 14px;
+    font-weight: 700;
+    letter-spacing: 0.2px;
+}
+QLabel#stakingPrimary {
+    color: #6c5ce7;
+    font-size: 14px;
+    font-weight: 700;
+}
+QLabel#stakingReward {
+    color: #00d68f;
+    font-weight: 700;
+}
+QLabel#stakingMuted {
+    color: #888888;
+}
+
 QLabel#labelStakingRewards {
     color: #00d68f;
     font-weight: 700;

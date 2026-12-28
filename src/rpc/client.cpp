@@ -72,6 +72,7 @@ static const CRPCConvertParam vRPCConvertParams[] =
     { "walletpassphrase", 1, "timeout" },
     { "walletpassphrase", 2, "stakingonly" },
     { "setwalletstaking", 0, "enabled" },
+    { "setstakingreserve", 0, "amount" },
     { "getblocktemplate", 0, "template_request" },
     { "listsinceblock", 1, "target_confirmations" },
     { "listsinceblock", 2, "include_watchonly" },

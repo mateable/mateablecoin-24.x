@@ -365,15 +365,15 @@ void OverviewPage::setStakingStatusLine()
     interfaces::Wallet& w = walletModel->wallet();
     QString text, color;
     if (!w.getStakingEnabled()) {
-        text = tr("Not staking (turned off for this wallet)"); color = "#e0a040";
+        text = tr("Not staking (turned off for this wallet)"); color = "#ffaa44";
     } else if (!fStakerRunning) {
-        text = tr("Not staking (staking is disabled)"); color = "#e0a040";
+        text = tr("Not staking (staking is disabled)"); color = "#ffaa44";
     } else if (w.isCrypted() && w.isLocked() && !w.isUnlockedForStakingOnly()) {
-        text = tr("Not staking (wallet locked)"); color = "#e0a040";
+        text = tr("Not staking (wallet locked)"); color = "#ffaa44";
     } else if (w.isUnlockedForStakingOnly()) {
-        text = tr("Staking (sending locked)"); color = "#2ecc71";
+        text = tr("Staking (sending locked)"); color = "#00d68f";
     } else {
-        text = tr("Staking"); color = "#2ecc71";
+        text = tr("Staking"); color = "#00d68f";
     }
     ui->labelStakingStatus->setText(QString("<span style=\"color:%1\">%2</span>").arg(color, text.toHtmlEscaped()));
 }

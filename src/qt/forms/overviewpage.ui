@@ -456,7 +456,7 @@
 <item row="10" column="0">
  <widget class="QLabel" name="labelStakingStatusText">
   <property name="text">
-   <string>This wallet:</string>
+   <string>Staking Status:</string>
   </property>
  </widget>
 </item>

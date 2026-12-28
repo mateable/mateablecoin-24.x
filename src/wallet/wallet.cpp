@@ -3471,6 +3471,15 @@ bool CWallet::Lock()
     return true;
 }
 
+bool CWallet::SetStakeReserve(CAmount amount)
+{
+    if (amount < 0 || !MoneyRange(amount)) return false;
+    LOCK(cs_wallet);
+    if (!WalletBatch(GetDatabase()).WriteStakeReserve(amount)) return false;
+    m_stake_reserve = amount;
+    return true;
+}
+
 bool CWallet::RelockToStakingOnly()
 {
     {
