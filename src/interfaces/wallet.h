@@ -77,6 +77,9 @@ public:
     //! Unlock the wallet for staking only: the staker can sign stakes, sending stays locked.
     virtual bool unlockStakingOnly(const SecureString& wallet_passphrase) = 0;
 
+    //! After a full unlock of a staking-only wallet: go back to staking-only. False = not applicable, lock instead.
+    virtual bool relockToStakingOnly() = 0;
+
     //! Return whether the wallet is unlocked for staking only.
     virtual bool isUnlockedForStakingOnly() = 0;
 

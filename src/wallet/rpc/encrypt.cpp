@@ -104,8 +104,10 @@ RPCHelpMan walletpassphrase()
             LOCK(shared_wallet->cs_wallet);
             // Skip if this is not the most recent rpcRunLater callback.
             if (shared_wallet->nRelockTime != relock_time) return;
-            shared_wallet->Lock();
-            shared_wallet->nRelockTime = 0;
+            if (!shared_wallet->RelockToStakingOnly()) { // back to staking-only if it was before
+                shared_wallet->Lock();
+                shared_wallet->nRelockTime = 0;
+            }
         }
     }, nSleepTime);
 

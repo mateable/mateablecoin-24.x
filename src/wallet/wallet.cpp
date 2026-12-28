@@ -500,14 +500,19 @@ bool CWallet::Unlock(const SecureString& strWalletPassphrase, bool accept_no_key
         // Set the mode before the keys become available so there is never a moment where a staking-only
         // unlock is a full unlock; restored below if the passphrase is wrong.
         const bool prev_staking_only = m_unlocked_staking_only;
+        const bool was_staking_only = IsUnlockedForStakingOnly();
         m_unlocked_staking_only = staking_only;
         for (const MasterKeyMap::value_type& pMasterKey : mapMasterKeys)
         {
-            if(!crypter.SetKeyFromPassphrase(strWalletPassphrase, pMasterKey.second.vchSalt, pMasterKey.second.nDeriveIterations, pMasterKey.second.nDerivationMethod))
+            if(!crypter.SetKeyFromPassphrase(strWalletPassphrase, pMasterKey.second.vchSalt, pMasterKey.second.nDeriveIterations, pMasterKey.second.nDerivationMethod)) {
+                m_unlocked_staking_only = prev_staking_only;
                 return false;
+            }
             if (!crypter.Decrypt(pMasterKey.second.vchCryptedKey, _vMasterKey))
                 continue; // try another master key
             if (Unlock(_vMasterKey, accept_no_keys)) {
+                // full unlock over staking-only: remember to go back to staking-only on relock
+                m_return_to_staking_only = !staking_only && (was_staking_only || m_return_to_staking_only);
                 // Now that we've unlocked, upgrade the key metadata
                 UpgradeKeyMetadata();
                 // Now that we've unlocked, upgrade the descriptor cache
@@ -3459,8 +3464,22 @@ bool CWallet::Lock()
             vMasterKey.clear();
         }
         m_unlocked_staking_only = false;
+        m_return_to_staking_only = false;
     }
 
+    NotifyStatusChanged(this);
+    return true;
+}
+
+bool CWallet::RelockToStakingOnly()
+{
+    {
+        LOCK(cs_wallet);
+        if (!m_return_to_staking_only || IsLocked()) return false;
+        m_unlocked_staking_only = true;
+        m_return_to_staking_only = false;
+        nRelockTime = 0;
+    }
     NotifyStatusChanged(this);
     return true;
 }

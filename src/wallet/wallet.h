@@ -964,6 +964,11 @@ public:
     //! Wallet was unlocked with walletpassphrase ... stakingonly=true: only the staker may use the keys.
     std::atomic<bool> m_unlocked_staking_only{false};
     bool IsUnlockedForStakingOnly() const { return m_unlocked_staking_only && !IsLocked(); }
+    //! Set when a staking-only wallet is fully unlocked (e.g. to send); the next relock
+    //! (timeout or Qt after a send) goes back to staking-only instead of locking.
+    std::atomic<bool> m_return_to_staking_only{false};
+    //! If m_return_to_staking_only: back to staking-only (keys stay in memory) and return true.
+    bool RelockToStakingOnly();
     //! True when this thread may not sign: the wallet is unlocked for staking only and this is not the staker.
     bool SigningBlockedForStakingOnly() const;
     //! Turn staking on/off for this wallet and save it in the wallet file.

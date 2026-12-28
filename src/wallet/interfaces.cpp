@@ -151,6 +151,7 @@ public:
         m_wallet->nRelockTime = 0; // stays unlocked for staking until locked
         return true;
     }
+    bool relockToStakingOnly() override { return m_wallet->RelockToStakingOnly(); }
     bool isUnlockedForStakingOnly() override { return m_wallet->IsUnlockedForStakingOnly(); }
     bool getStakingEnabled() override { return m_wallet->fStakingEnabled; }
     void setStakingEnabled(bool enabled) override
