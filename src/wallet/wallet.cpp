@@ -480,8 +480,11 @@ bool CWallet::SigningBlockedForStakingOnly() const
     return IsUnlockedForStakingOnly() && !g_stake_signing;
 }
 
-void CWallet::SetStakingEnabled(bool enabled)
+std::atomic<bool> g_opened_wallets_stake_off{false};
+
+void CWallet::SetStakingEnabled(bool enabled, bool owner_choice)
 {
+    if (owner_choice) SetWalletFlag(WALLET_FLAG_STAKING_CHOSEN);
     if (enabled) {
         UnsetWalletFlag(WALLET_FLAG_STAKING_DISABLED);
     } else {
@@ -3189,6 +3192,13 @@ std::shared_ptr<CWallet> CWallet::Create(WalletContext& context, const std::stri
         walletInstance->WalletLogPrintf("setKeyPool.size() = %u\n",      walletInstance->GetKeyPoolSize());
         walletInstance->WalletLogPrintf("mapWallet.size() = %u\n",       walletInstance->mapWallet.size());
         walletInstance->WalletLogPrintf("m_address_book.size() = %u\n",  walletInstance->m_address_book.size());
+
+        // Wallet window: a wallet opened after start-up doesn't stake until the owner turns it on, like a new
+        // wallet. Done before the wallet is added to the wallet list, so the staker never sees it switched on.
+        if (g_opened_wallets_stake_off && walletInstance->fStakingEnabled && !walletInstance->IsWalletFlagSet(WALLET_FLAG_STAKING_CHOSEN)) {
+            walletInstance->SetStakingEnabled(false, /*owner_choice=*/false);
+            walletInstance->WalletLogPrintf("Opened after start-up: staking is off for this wallet until turned on\n");
+        }
     }
 
     return walletInstance;

@@ -51,6 +51,9 @@ enum WalletFlags : uint64_t {
     //! Lower 32 bits, so older versions still load the wallet and simply ignore it.
     WALLET_FLAG_STAKING_DISABLED = (1ULL << 3),
 
+    //! Proof-of-stake: the owner set this wallet's staking on/off explicitly (lower 32 bits, ignored by older versions).
+    WALLET_FLAG_STAKING_CHOSEN = (1ULL << 4),
+
     // will enforce the rule that the wallet can't contain any private keys (only watch-only/pubkeys)
     WALLET_FLAG_DISABLE_PRIVATE_KEYS = (1ULL << 32),
 

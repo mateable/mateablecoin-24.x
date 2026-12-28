@@ -130,6 +130,7 @@ static constexpr uint64_t KNOWN_WALLET_FLAGS =
     |   WALLET_FLAG_KEY_ORIGIN_METADATA
     |   WALLET_FLAG_LAST_HARDENED_XPUB_CACHED
     |   WALLET_FLAG_STAKING_DISABLED
+    |   WALLET_FLAG_STAKING_CHOSEN
     |   WALLET_FLAG_DISABLE_PRIVATE_KEYS
     |   WALLET_FLAG_DESCRIPTORS
     |   WALLET_FLAG_EXTERNAL_SIGNER;
@@ -235,6 +236,9 @@ class WalletRescanReserver; //forward declarations for ScanForWalletTransactions
 /**
  * A CWallet maintains a set of transactions and balances, and provides the ability to create new transactions.
  */
+//! Set by the wallet window once start-up is done: wallets opened later start with staking off.
+extern std::atomic<bool> g_opened_wallets_stake_off;
+
 class CWallet final : public WalletStorage, public interfaces::Chain::Notifications
 {
 private:
@@ -975,7 +979,7 @@ public:
     //! True when this thread may not sign: the wallet is unlocked for staking only and this is not the staker.
     bool SigningBlockedForStakingOnly() const;
     //! Turn staking on/off for this wallet and save it in the wallet file.
-    void SetStakingEnabled(bool enabled);
+    void SetStakingEnabled(bool enabled, bool owner_choice = true);
     CAmount nReserveBalance{0};
     CAmount nMaxStakingValue{0};
     CAmount nStakeCombineThreshold;
