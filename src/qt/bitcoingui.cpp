@@ -569,9 +569,6 @@ void BitcoinGUI::createMenuBar()
         staking->addAction(toggleStakingAction);
         staking->addAction(stakeThisWalletAction);
         staking->addAction(unlockStakingOnlyAction);
-        staking->addSeparator();
-        QAction* open_tab = staking->addAction(tr("Open Staking Tab"));
-        connect(open_tab, &QAction::triggered, this, [this] { showNormalIfMinimized(); gotoStakingPage(); });
         // refresh the items (staking can also change from the console or the status dot)
         connect(staking, &QMenu::aboutToShow, this, [this] { if (walletFrame) updateWalletStatus(); setStakingStatus(); });
     }
