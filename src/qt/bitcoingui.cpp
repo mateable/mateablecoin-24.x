@@ -991,6 +991,21 @@ void BitcoinGUI::toggleStaking()
         stakeman_request_start();
         toggleStakingAction->setText(tr("Disable Staking"));
         toggleStakingAction->setStatusTip(tr("Stop staking for every loaded wallet"));
+#ifdef ENABLE_WALLET
+        // If the wallet on screen has "Stake With This Wallet" off, Enable would look like it did nothing
+        // (its dot stays grey). Offer to include it right away.
+        WalletModel* const wm = walletFrame ? walletFrame->currentWalletModel() : nullptr;
+        if (wm && !wm->wallet().getStakingEnabled()) {
+            setStakingStatus();
+            const auto answer = QMessageBox::question(this, tr("Staking"),
+                tr("Staking is now <b>enabled</b>.<br><br>The wallet shown, \"%1\", has <b>Stake With This Wallet</b> turned off, so it will not stake.<br><br>Stake with this wallet too?").arg(wm->getDisplayName().toHtmlEscaped()),
+                QMessageBox::Yes | QMessageBox::No, QMessageBox::Yes);
+            if (answer == QMessageBox::Yes) {
+                wm->wallet().setStakingEnabled(true);
+                updateWalletStatus();
+            }
+        }
+#endif
     } else {
         m_is_staking = false;
         stakeman_request_stop();
@@ -1034,11 +1049,21 @@ void BitcoinGUI::toggleThisWalletStaking(bool enabled)
     WalletModel* const wallet_model = walletFrame ? walletFrame->currentWalletModel() : nullptr;
     if (!wallet_model) return;
     wallet_model->wallet().setStakingEnabled(enabled);
+    // ticking it while staking is off: start staking too, that's what the user wants
+    const bool started = enabled && !fStakerRunning;
+    if (started) {
+        stakeman_allow_from_gui();
+        m_is_staking = true;
+        stakeman_request_start();
+        toggleStakingAction->setText(tr("Disable Staking"));
+        toggleStakingAction->setStatusTip(tr("Stop staking for every loaded wallet"));
+    }
     updateWalletStatus();
     setStakingStatus();
     const QString name = wallet_model->getDisplayName();
     QMessageBox::information(this, tr("Staking"),
-        enabled ? tr("Staking is now <b>ON</b> for wallet \"%1\". It stakes whenever staking is enabled and the wallet is unlocked.").arg(name.toHtmlEscaped())
+        started ? tr("Staking is now <b>ON</b> for wallet \"%1\", and staking has been enabled.").arg(name.toHtmlEscaped())
+        : enabled ? tr("Staking is now <b>ON</b> for wallet \"%1\". It stakes whenever staking is enabled and the wallet is unlocked.").arg(name.toHtmlEscaped())
                 : tr("Staking is now <b>OFF</b> for wallet \"%1\". Other wallets are not affected.").arg(name.toHtmlEscaped()));
 #endif
 }
