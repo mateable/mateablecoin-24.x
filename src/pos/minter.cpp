@@ -123,7 +123,7 @@ void StartThreadStakeMiner(wallet::WalletContext& wallet_context, ChainstateMana
     nMinStakeInterval = gArgs.GetIntArg("-minstakeinterval", 0);
     nMinerSleep = gArgs.GetIntArg("-minersleep", 500);
 
-    if (!gArgs.GetBoolArg("-staking", true)) {
+    if (!StakingAllowed()) {
         LogPrintf("Staking disabled\n");
     } else {
         auto vpwallets = GetWallets(wallet_context);
@@ -289,7 +289,7 @@ void ThreadStakeMiner(size_t nThreadID, std::vector<std::shared_ptr<wallet::CWal
     int nBestHeight;
     int64_t nBestTime;
 
-    if (!gArgs.GetBoolArg("-staking", true)) {
+    if (!StakingAllowed()) {
         LogPrint(BCLog::POS, "%s: -staking is false.\n", __func__);
         return;
     }

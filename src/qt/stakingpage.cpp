@@ -219,12 +219,7 @@ void StakingPage::updateStatus()
     const bool staking_only = w.isUnlockedForStakingOnly();
     const bool locked = crypted && w.isLocked() && !staking_only;
     QString text, color = "#ffaa44";
-    m_main_button->setVisible(true);
-    if (!StakingAllowed()) {
-        text = tr("Not staking — staking is blocked for this program (started with -staking=0)");
-        m_main_action = Action::None;
-        m_main_button->setVisible(false);
-    } else if (!w.getStakingEnabled()) {
+    if (!w.getStakingEnabled()) {
         text = tr("Not staking — staking is turned off for this wallet");
         m_main_action = Action::StartThisWallet;
         m_main_button->setText(tr("Start Staking With This Wallet"));
@@ -307,11 +302,12 @@ void StakingPage::onMainButton()
     interfaces::Wallet& w = m_model->wallet();
     switch (m_main_action) {
     case Action::StartAll:
+        stakeman_allow_from_gui();
         stakeman_request_start();
         break;
     case Action::StartThisWallet:
         w.setStakingEnabled(true);
-        if (!fStakerRunning) stakeman_request_start();
+        if (!fStakerRunning) { stakeman_allow_from_gui(); stakeman_request_start(); }
         break;
     case Action::UnlockStakingOnly: {
         AskPassphraseDialog dlg(AskPassphraseDialog::UnlockStakingOnly, this);

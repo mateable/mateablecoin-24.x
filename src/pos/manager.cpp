@@ -23,8 +23,16 @@ std::atomic<bool> fStakerRunning{false};
 // "wanted" flag (not separate start/stop requests) means a quick off/on can't lose the "on".
 static std::atomic<bool> g_staker_wanted{false};
 
+static std::atomic<bool> g_gui_override{false};
+
 bool StakingAllowed() {
-    return gArgs.GetBoolArg("-staking", true); // -staking=0 explicitly disallows staking on this node
+    // -staking=0 disallows staking on a node without a window; in the wallet window the user's
+    // Enable Staking click overrides it (there -staking=0 only means "don't start automatically")
+    return g_gui_override || gArgs.GetBoolArg("-staking", true);
+}
+
+void stakeman_allow_from_gui() {
+    g_gui_override = true;
 }
 
 // signal stake thread start

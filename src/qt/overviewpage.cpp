@@ -364,9 +364,7 @@ void OverviewPage::setStakingStatusLine()
     if (!walletModel) return;
     interfaces::Wallet& w = walletModel->wallet();
     QString text, color;
-    if (!StakingAllowed()) {
-        text = tr("Not staking (blocked: -staking=0)"); color = "#ffaa44";
-    } else if (!w.getStakingEnabled()) {
+    if (!w.getStakingEnabled()) {
         text = tr("Not staking (turned off for this wallet)"); color = "#ffaa44";
     } else if (!fStakerRunning) {
         text = tr("Not staking (staking is disabled)"); color = "#ffaa44";

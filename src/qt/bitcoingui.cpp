@@ -982,11 +982,8 @@ void BitcoinGUI::showHelpMessageClicked()
 void BitcoinGUI::toggleStaking()
 {
     m_is_staking = fStakerRunning; // follow the real state (staking can also be switched with setstaking)
-    if (!m_is_staking && !StakingAllowed()) {
-        QMessageBox::information(this, tr("Staking"), tr("Staking is blocked for this program: it was started with <b>-staking=0</b>.<br>Restart it without that option (or with -staking=1) to stake."));
-        return;
-    }
     if (!m_is_staking) {
+        stakeman_allow_from_gui(); // the user asked for it: Enable always works in the window
         m_is_staking = true;
         stakeman_request_start();
         toggleStakingAction->setText(tr("Disable Staking (All Wallets)…"));
@@ -1007,7 +1004,6 @@ void BitcoinGUI::stakingIconClicked()
     const bool wallet_off = wm && !wm->wallet().getStakingEnabled();
     const bool wallet_locked = wm && wm->wallet().isCrypted() && wm->wallet().isLocked() && !wm->wallet().isUnlockedForStakingOnly();
     m_is_staking = fStakerRunning;
-    if (!StakingAllowed()) { toggleStaking(); return; } // explains -staking=0
     if (m_is_staking && !wallet_off && !wallet_locked) {
         toggleStaking(); // green: stop staking
         return;
@@ -1567,7 +1563,6 @@ void BitcoinGUI::setStakingStatus()
         }
 #endif
         QString blocked;
-        if (!StakingAllowed()) blocked = tr("Staking is blocked for this program (started with -staking=0).");
 #ifdef ENABLE_WALLET
         if (walletFrame) {
             WalletModel* const wm = walletFrame->currentWalletModel();
@@ -1594,8 +1589,7 @@ void BitcoinGUI::setStakingStatus()
     } else {
         labelStakingIcon->show();
         labelStakingIcon->setPixmap(platformStyle->SingleColorIcon(":/icons/staking_inactive").pixmap(STATUSBAR_ICONSIZE, STATUSBAR_ICONSIZE));
-        labelStakingIcon->setToolTip(StakingAllowed() ? tr("Staking is inactive — click to enable")
-                                                      : tr("Staking is blocked for this program (started with -staking=0)"));
+        labelStakingIcon->setToolTip(tr("Staking is inactive — click to enable"));
     }
 }
 
