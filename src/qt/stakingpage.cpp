@@ -219,7 +219,12 @@ void StakingPage::updateStatus()
     const bool staking_only = w.isUnlockedForStakingOnly();
     const bool locked = crypted && w.isLocked() && !staking_only;
     QString text, color = "#ffaa44";
-    if (!w.getStakingEnabled()) {
+    m_main_button->setVisible(true);
+    if (!StakingAllowed()) {
+        text = tr("Not staking — staking is blocked for this program (started with -staking=0)");
+        m_main_action = Action::None;
+        m_main_button->setVisible(false);
+    } else if (!w.getStakingEnabled()) {
         text = tr("Not staking — staking is turned off for this wallet");
         m_main_action = Action::StartThisWallet;
         m_main_button->setText(tr("Start Staking With This Wallet"));

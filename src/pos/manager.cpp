@@ -4,6 +4,7 @@
 
 #include <pos/manager.h>
 
+#include <util/system.h>
 #include <wallet/context.h>
 #include <wallet/wallet.h>
 
@@ -22,8 +23,13 @@ std::atomic<bool> fStakerRunning{false};
 // "wanted" flag (not separate start/stop requests) means a quick off/on can't lose the "on".
 static std::atomic<bool> g_staker_wanted{false};
 
+bool StakingAllowed() {
+    return gArgs.GetBoolArg("-staking", true); // -staking=0 explicitly disallows staking on this node
+}
+
 // signal stake thread start
 void stakeman_request_start() {
+    if (!StakingAllowed()) return; // nothing would stake; don't report staking as running
     g_staker_wanted = true;
 }
 

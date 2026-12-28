@@ -17,6 +17,8 @@ class CWallet;
 } // namespace wallet
 
 extern std::atomic<bool> fStakerRunning;
+//! False when the node was started with -staking=0 (staking not allowed at all).
+bool StakingAllowed();
 void stakeman_request_start();
 void stakeman_request_stop();
 void* stakeman_handler(wallet::WalletContext& wallet_context, ChainstateManager& chainman, CConnman* connman);
