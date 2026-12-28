@@ -2998,7 +2998,8 @@ std::shared_ptr<CWallet> CWallet::Create(WalletContext& context, const std::stri
         // ensure this wallet.dat can only be opened by clients supporting HD with chain split and expects no default key
         walletInstance->SetMinVersion(FEATURE_LATEST);
 
-        walletInstance->InitWalletFlags(wallet_creation_flags);
+        // New wallets don't stake until the owner turns it on (setwalletstaking / Qt menu)
+        walletInstance->InitWalletFlags(wallet_creation_flags | WALLET_FLAG_STAKING_DISABLED);
 
         // Only create LegacyScriptPubKeyMan when not descriptor wallet
         if (!walletInstance->IsWalletFlagSet(WALLET_FLAG_DESCRIPTORS)) {

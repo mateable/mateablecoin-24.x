@@ -134,6 +134,10 @@ void StartThreadStakeMiner(wallet::WalletContext& wallet_context, ChainstateMana
         }
         size_t nThreads = std::min(nWallets, (size_t)gArgs.GetIntArg("-stakingthreads", 1));
 
+        // clear the stop flag left by the last StopThreadStakeMiner before the new threads
+        // start, otherwise they can see it and exit at once
+        fStopMinerProc = false;
+
         size_t nPerThread = nWallets / nThreads;
         for (size_t i = 0; i < nThreads; ++i) {
             size_t nStart = nPerThread * i;
