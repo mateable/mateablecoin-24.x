@@ -18,7 +18,10 @@ RPCHelpMan walletpassphrase()
             "time that overrides the old one.\n",
                 {
                     {"passphrase", RPCArg::Type::STR, RPCArg::Optional::NO, "The wallet passphrase"},
-                    {"timeout", RPCArg::Type::NUM, RPCArg::Optional::NO, "The time to keep the decryption key in seconds; capped at 100000000 (~3 years)."},
+                    {"timeout", RPCArg::Type::NUM, RPCArg::Optional::NO, "The time to keep the decryption key in seconds; capped at 100000000 (~3 years).\n"
+                     "With stakingonly=true, 0 keeps the wallet unlocked for staking until walletlock is called."},
+                    {"stakingonly", RPCArg::Type::BOOL, RPCArg::Default{false}, "Unlock for staking only: the staker can sign stake blocks, but sending,\n"
+                     "signing transactions or messages, and exporting or dumping keys stay refused."},
                 },
                 RPCResult{RPCResult::Type::NONE, "", ""},
                 RPCExamples{
@@ -26,6 +29,8 @@ RPCHelpMan walletpassphrase()
             + HelpExampleCli("walletpassphrase", "\"my pass phrase\" 60") +
             "\nLock the wallet again (before 60 seconds)\n"
             + HelpExampleCli("walletlock", "") +
+            "\nUnlock the wallet for staking only, until walletlock\n"
+            + HelpExampleCli("walletpassphrase", "\"my pass phrase\" 0 true") +
             "\nAs a JSON-RPC call\n"
             + HelpExampleRpc("walletpassphrase", "\"my pass phrase\", 60")
                 },
@@ -37,6 +42,7 @@ RPCHelpMan walletpassphrase()
 
     int64_t nSleepTime;
     int64_t relock_time;
+    const bool staking_only = !request.params[2].isNull() && request.params[2].get_bool();
     // Prevent concurrent calls to walletpassphrase with the same wallet.
     LOCK(pwallet->m_unlock_mutex);
     {
@@ -69,12 +75,17 @@ RPCHelpMan walletpassphrase()
             throw JSONRPCError(RPC_INVALID_PARAMETER, "passphrase cannot be empty");
         }
 
-        if (!pwallet->Unlock(strWalletPass)) {
+        if (!pwallet->Unlock(strWalletPass, /*accept_no_keys=*/false, staking_only)) {
             throw JSONRPCError(RPC_WALLET_PASSPHRASE_INCORRECT, "Error: The wallet passphrase entered was incorrect.");
         }
 
         pwallet->TopUpKeyPool();
 
+        if (staking_only && nSleepTime == 0) {
+            // Stay unlocked for staking until walletlock; cancels any earlier relock timer.
+            pwallet->nRelockTime = 0;
+            return UniValue::VNULL;
+        }
         pwallet->nRelockTime = GetTime() + nSleepTime;
         relock_time = pwallet->nRelockTime;
     }

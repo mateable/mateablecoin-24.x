@@ -225,6 +225,8 @@ bool SignBlockWithKey(CBlock& block, wallet::CWallet* wallet, const CKey& key)
 
 bool SignBlock(CBlock& block, CBlockIndex* pindexPrev, wallet::CWallet* wallet, int nHeight, int64_t nSearchTime, Chainstate& chain_state)
 {
+    // The staker may sign even when the wallet is unlocked for staking only.
+    wallet::StakeSigningScope stake_scope;
     LogPrintf("%s: Height %d\n", __func__, nHeight);
 
     if (block.vtx.size() < 1) {

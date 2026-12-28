@@ -142,7 +142,8 @@ public:
     bool isCrypted() override { return m_wallet->IsCrypted(); }
     bool lock() override { return m_wallet->Lock(); }
     bool unlock(const SecureString& wallet_passphrase) override { return m_wallet->Unlock(wallet_passphrase); }
-    bool isLocked() override { return m_wallet->IsLocked(); }
+    // Unlocked for staking only counts as locked here, so the GUI asks for the passphrase before sending.
+    bool isLocked() override { return m_wallet->IsLocked() || m_wallet->IsUnlockedForStakingOnly(); }
     bool changeWalletPassphrase(const SecureString& old_wallet_passphrase,
         const SecureString& new_wallet_passphrase) override
     {

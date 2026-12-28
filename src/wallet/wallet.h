@@ -129,6 +129,7 @@ static constexpr uint64_t KNOWN_WALLET_FLAGS =
     |   WALLET_FLAG_BLANK_WALLET
     |   WALLET_FLAG_KEY_ORIGIN_METADATA
     |   WALLET_FLAG_LAST_HARDENED_XPUB_CACHED
+    |   WALLET_FLAG_STAKING_DISABLED
     |   WALLET_FLAG_DISABLE_PRIVATE_KEYS
     |   WALLET_FLAG_DESCRIPTORS
     |   WALLET_FLAG_EXTERNAL_SIGNER;
@@ -491,7 +492,8 @@ public:
 
     // Used to prevent concurrent calls to walletpassphrase RPC.
     Mutex m_unlock_mutex;
-    bool Unlock(const SecureString& strWalletPassphrase, bool accept_no_keys = false);
+    //! staking_only: keys are kept in memory for the staker only; sending, signing and key export stay refused.
+    bool Unlock(const SecureString& strWalletPassphrase, bool accept_no_keys = false, bool staking_only = false);
     bool ChangeWalletPassphrase(const SecureString& strOldWalletPassphrase, const SecureString& strNewWalletPassphrase);
     bool EncryptWallet(const SecureString& strWalletPassphrase);
 
@@ -959,6 +961,13 @@ public:
 
     int nStakeLimitHeight = 0;
     std::atomic<bool> fStakingEnabled{true};
+    //! Wallet was unlocked with walletpassphrase ... stakingonly=true: only the staker may use the keys.
+    std::atomic<bool> m_unlocked_staking_only{false};
+    bool IsUnlockedForStakingOnly() const { return m_unlocked_staking_only && !IsLocked(); }
+    //! True when this thread may not sign: the wallet is unlocked for staking only and this is not the staker.
+    bool SigningBlockedForStakingOnly() const;
+    //! Turn staking on/off for this wallet and save it in the wallet file.
+    void SetStakingEnabled(bool enabled);
     CAmount nReserveBalance{0};
     CAmount nMaxStakingValue{0};
     CAmount nStakeCombineThreshold;
@@ -1049,6 +1058,19 @@ struct MigrationResult {
 
 //! Do all steps to migrate a legacy wallet to a descriptor wallet
 util::Result<MigrationResult> MigrateLegacyToDescriptor(const std::string& wallet_name, const SecureString& passphrase, WalletContext& context);
+//! Marks the current thread as the staker while it builds and signs a stake, so a wallet that is
+//! unlocked for staking only lets it sign (and nothing else).
+class StakeSigningScope
+{
+public:
+    StakeSigningScope();
+    ~StakeSigningScope();
+    StakeSigningScope(const StakeSigningScope&) = delete;
+    StakeSigningScope& operator=(const StakeSigningScope&) = delete;
+private:
+    bool m_prev;
+};
+
 } // namespace wallet
 
 #endif // BITCOIN_WALLET_WALLET_H
