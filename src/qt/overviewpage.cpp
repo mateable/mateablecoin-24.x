@@ -2,6 +2,7 @@
 // Distributed under the MIT software license, see the accompanying
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
+#include <pos/manager.h>
 #include <qt/overviewpage.h>
 #include <qt/forms/ui_overviewpage.h>
 
@@ -350,6 +351,31 @@ void OverviewPage::setWalletModel(WalletModel *model)
     // Start the timer with a 30-second interval -- PoS difficulty can drift between balance-change events
     stakingInfoUpdateTimer->start(30000);
     setStakingInfoData();
+
+    // "This wallet:" staking line is cheap, refresh it often so menu/dot changes show at once
+    QTimer* status_timer = new QTimer(this);
+    connect(status_timer, &QTimer::timeout, this, &OverviewPage::setStakingStatusLine);
+    status_timer->start(1500);
+    setStakingStatusLine();
+}
+
+void OverviewPage::setStakingStatusLine()
+{
+    if (!walletModel) return;
+    interfaces::Wallet& w = walletModel->wallet();
+    QString text, color;
+    if (!w.getStakingEnabled()) {
+        text = tr("Not staking (turned off for this wallet)"); color = "#e0a040";
+    } else if (!fStakerRunning) {
+        text = tr("Not staking (staking is disabled)"); color = "#e0a040";
+    } else if (w.isCrypted() && w.isLocked() && !w.isUnlockedForStakingOnly()) {
+        text = tr("Not staking (wallet locked)"); color = "#e0a040";
+    } else if (w.isUnlockedForStakingOnly()) {
+        text = tr("Staking (sending locked)"); color = "#2ecc71";
+    } else {
+        text = tr("Staking"); color = "#2ecc71";
+    }
+    ui->labelStakingStatus->setText(QString("<span style=\"color:%1\">%2</span>").arg(color, text.toHtmlEscaped()));
 }
 
 void OverviewPage::changeEvent(QEvent* e)

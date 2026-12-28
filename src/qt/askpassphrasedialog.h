@@ -25,6 +25,7 @@ public:
     enum Mode {
         Encrypt,    /**< Ask passphrase twice and encrypt */
         Unlock,     /**< Ask passphrase and unlock */
+        UnlockStakingOnly, /**< Ask passphrase and unlock for staking only */
         ChangePass, /**< Ask old passphrase + new passphrase twice */
     };
 

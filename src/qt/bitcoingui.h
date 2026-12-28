@@ -153,6 +153,9 @@ private:
     QAction* receiveCoinsAction = nullptr;
     QAction* optionsAction = nullptr;
     QAction* toggleStakingAction = nullptr;
+    QAction* stakeThisWalletAction = nullptr;
+    QAction* unlockStakingOnlyAction = nullptr;
+    QAction* lockWalletAction = nullptr;
     QAction* encryptWalletAction = nullptr;
     QAction* backupWalletAction = nullptr;
     QAction* changePassphraseAction = nullptr;
@@ -301,6 +304,14 @@ public Q_SLOTS:
 
     /** Toggle staking */
     void toggleStaking();
+    /** Turn staking on/off for the wallet being shown */
+    void toggleThisWalletStaking(bool enabled);
+    /** Unlock the wallet being shown for staking only */
+    void unlockForStakingOnly();
+    /** Lock the wallet being shown */
+    void lockCurrentWallet();
+    /** Staking icon clicked: grey = do what is needed to stake with the wallet shown, green = stop staking */
+    void stakingIconClicked();
 
     /** Show open dialog */
     void openClicked();

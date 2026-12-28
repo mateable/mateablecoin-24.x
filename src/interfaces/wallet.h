@@ -71,8 +71,20 @@ public:
     //! Unlock wallet.
     virtual bool unlock(const SecureString& wallet_passphrase) = 0;
 
-    //! Return whether wallet is locked.
+    //! Return whether wallet is locked (a staking-only unlock counts as locked).
     virtual bool isLocked() = 0;
+
+    //! Unlock the wallet for staking only: the staker can sign stakes, sending stays locked.
+    virtual bool unlockStakingOnly(const SecureString& wallet_passphrase) = 0;
+
+    //! Return whether the wallet is unlocked for staking only.
+    virtual bool isUnlockedForStakingOnly() = 0;
+
+    //! Return whether this wallet stakes (setwalletstaking).
+    virtual bool getStakingEnabled() = 0;
+
+    //! Turn staking on/off for this wallet; saved in the wallet file.
+    virtual void setStakingEnabled(bool enabled) = 0;
 
     //! Change wallet passphrase.
     virtual bool changeWalletPassphrase(const SecureString& old_wallet_passphrase,

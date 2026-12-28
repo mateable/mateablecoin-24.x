@@ -163,6 +163,7 @@ void StopThreadStakeMiner()
         t->thread.join();
     }
     vStakeThreads.clear();
+    fIsStaking = false; // getstakinginfo "staking" must not stay true after the threads stop
 }
 
 void WakeThreadStakeMiner(wallet::CWallet* pwallet)

@@ -89,7 +89,9 @@ void WalletModel::updateStatus()
 {
     EncryptionStatus newEncryptionStatus = getEncryptionStatus();
 
-    if(cachedEncryptionStatus != newEncryptionStatus) {
+    const bool staking_only = m_wallet->isUnlockedForStakingOnly();
+    if(cachedEncryptionStatus != newEncryptionStatus || staking_only != m_cached_staking_only) {
+        m_cached_staking_only = staking_only;
         Q_EMIT encryptionStatusChanged();
     }
 }
