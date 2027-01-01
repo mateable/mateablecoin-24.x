@@ -142,7 +142,25 @@ public:
     bool isCrypted() override { return m_wallet->IsCrypted(); }
     bool lock() override { return m_wallet->Lock(); }
     bool unlock(const SecureString& wallet_passphrase) override { return m_wallet->Unlock(wallet_passphrase); }
-    bool isLocked() override { return m_wallet->IsLocked(); }
+    // Unlocked for staking only counts as locked here, so the GUI asks for the passphrase before sending.
+    bool isLocked() override { return m_wallet->IsLocked() || m_wallet->IsUnlockedForStakingOnly(); }
+    bool unlockStakingOnly(const SecureString& wallet_passphrase) override
+    {
+        if (!m_wallet->Unlock(wallet_passphrase, /*accept_no_keys=*/false, /*staking_only=*/true)) return false;
+        LOCK(m_wallet->cs_wallet);
+        m_wallet->nRelockTime = 0; // stays unlocked for staking until locked
+        return true;
+    }
+    CAmount getStakeReserve() override { return m_wallet->m_stake_reserve; }
+    bool setStakeReserve(CAmount amount) override { return m_wallet->SetStakeReserve(amount); }
+    bool relockToStakingOnly() override { return m_wallet->RelockToStakingOnly(); }
+    bool isUnlockedForStakingOnly() override { return m_wallet->IsUnlockedForStakingOnly(); }
+    bool getStakingEnabled() override { return m_wallet->fStakingEnabled; }
+    void setStakingEnabled(bool enabled) override
+    {
+        LOCK(m_wallet->cs_wallet);
+        m_wallet->SetStakingEnabled(enabled);
+    }
     bool changeWalletPassphrase(const SecureString& old_wallet_passphrase,
         const SecureString& new_wallet_passphrase) override
     {

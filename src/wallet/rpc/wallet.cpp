@@ -39,6 +39,79 @@ bool HaveKey(const SigningProvider& wallet, const CKey& key)
     return wallet.HaveKey(key.GetPubKey().GetID()) || wallet.HaveKey(key2.GetPubKey().GetID());
 }
 
+static RPCHelpMan setwalletstaking()
+{
+    return RPCHelpMan{"setwalletstaking",
+                "\nTurn proof-of-stake staking on or off for this wallet only. The setting is saved in the wallet file.\n"
+                "Other loaded wallets are not affected. The global -staking option and setstaking still apply to all wallets.\n",
+                {
+                    {"enabled", RPCArg::Type::BOOL, RPCArg::Optional::NO, "true to let this wallet stake, false to stop it staking"},
+                },
+                RPCResult{
+                    RPCResult::Type::OBJ, "", "",
+                    {
+                        {RPCResult::Type::STR, "walletname", "the wallet name"},
+                        {RPCResult::Type::BOOL, "staking_enabled", "whether this wallet now stakes"},
+                    }},
+                RPCExamples{
+                    HelpExampleCli("-rpcwallet=survey setwalletstaking", "false")
+                    + HelpExampleRpc("setwalletstaking", "true")
+                },
+        [&](const RPCHelpMan& self, const JSONRPCRequest& request) -> UniValue
+{
+    std::shared_ptr<CWallet> const pwallet = GetWalletForJSONRPCRequest(request);
+    if (!pwallet) return UniValue::VNULL;
+
+    const bool enabled = request.params[0].get_bool();
+    {
+        LOCK(pwallet->cs_wallet);
+        pwallet->SetStakingEnabled(enabled);
+    }
+
+    UniValue obj(UniValue::VOBJ);
+    obj.pushKV("walletname", pwallet->GetName());
+    obj.pushKV("staking_enabled", pwallet->fStakingEnabled.load());
+    return obj;
+},
+    };
+}
+
+static RPCHelpMan setstakingreserve()
+{
+    return RPCHelpMan{"setstakingreserve",
+                "\nSet how much of this wallet's balance the wallet window keeps staking: its Send screen won't send\n"
+                "below this amount while staking is on for the wallet. 0 = no limit. Saved in the wallet file.\n"
+                "RPC sends (sendtoaddress etc.) are not limited by it.\n",
+                {
+                    {"amount", RPCArg::Type::AMOUNT, RPCArg::Optional::NO, "amount to keep staking, 0 for no limit"},
+                },
+                RPCResult{
+                    RPCResult::Type::OBJ, "", "",
+                    {
+                        {RPCResult::Type::STR, "walletname", "the wallet name"},
+                        {RPCResult::Type::STR_AMOUNT, "staking_reserve", "the amount now kept staking"},
+                    }},
+                RPCExamples{
+                    HelpExampleCli("setstakingreserve", "10000")
+                    + HelpExampleRpc("setstakingreserve", "0")
+                },
+        [&](const RPCHelpMan& self, const JSONRPCRequest& request) -> UniValue
+{
+    std::shared_ptr<CWallet> const pwallet = GetWalletForJSONRPCRequest(request);
+    if (!pwallet) return UniValue::VNULL;
+
+    const CAmount amount = AmountFromValue(request.params[0], /*decimals=*/8);
+    if (!pwallet->SetStakeReserve(amount)) {
+        throw JSONRPCError(RPC_WALLET_ERROR, "Could not save the staking reserve");
+    }
+    UniValue obj(UniValue::VOBJ);
+    obj.pushKV("walletname", pwallet->GetName());
+    obj.pushKV("staking_reserve", ValueFromAmount(pwallet->m_stake_reserve));
+    return obj;
+},
+    };
+}
+
 static RPCHelpMan getwalletinfo()
 {
     return RPCHelpMan{"getwalletinfo",
@@ -60,6 +133,9 @@ static RPCHelpMan getwalletinfo()
                         {RPCResult::Type::NUM, "keypoolsize", "how many new keys are pre-generated (only counts external keys)"},
                         {RPCResult::Type::NUM, "keypoolsize_hd_internal", /*optional=*/true, "how many new keys are pre-generated for internal use (used for change outputs, only appears if the wallet is using this feature, otherwise external keys are used)"},
                         {RPCResult::Type::NUM_TIME, "unlocked_until", /*optional=*/true, "the " + UNIX_EPOCH_TIME + " until which the wallet is unlocked for transfers, or 0 if the wallet is locked (only present for passphrase-encrypted wallets)"},
+                        {RPCResult::Type::BOOL, "unlocked_for_staking_only", /*optional=*/true, "true if the wallet is unlocked for staking only (only present for passphrase-encrypted wallets)"},
+                        {RPCResult::Type::BOOL, "staking_enabled", "false if staking is turned off for this wallet (setwalletstaking)"},
+                        {RPCResult::Type::STR_AMOUNT, "staking_reserve", "amount the wallet window keeps staking (setstakingreserve), 0 = no limit"},
                         {RPCResult::Type::STR_AMOUNT, "paytxfee", "the transaction fee configuration, set in " + CURRENCY_UNIT + "/kvB"},
                         {RPCResult::Type::STR_HEX, "hdseedid", /*optional=*/true, "the Hash160 of the HD seed (only present when HD is enabled)"},
                         {RPCResult::Type::BOOL, "private_keys_enabled", "false if privatekeys are disabled for this wallet (enforced watch-only wallet)"},
@@ -121,10 +197,13 @@ static RPCHelpMan getwalletinfo()
     }
     if (pwallet->IsCrypted()) {
         obj.pushKV("unlocked_until", pwallet->nRelockTime);
+        obj.pushKV("unlocked_for_staking_only", pwallet->IsUnlockedForStakingOnly());
     }
     obj.pushKV("paytxfee", ValueFromAmount(pwallet->m_pay_tx_fee ? pwallet->m_pay_tx_fee->GetFeePerK() : 0));
     obj.pushKV("private_keys_enabled", !pwallet->IsWalletFlagSet(WALLET_FLAG_DISABLE_PRIVATE_KEYS));
     obj.pushKV("avoid_reuse", pwallet->IsWalletFlagSet(WALLET_FLAG_AVOID_REUSE));
+    obj.pushKV("staking_enabled", pwallet->fStakingEnabled.load());
+    obj.pushKV("staking_reserve", ValueFromAmount(pwallet->m_stake_reserve));
     if (pwallet->IsScanning()) {
         UniValue scanning(UniValue::VOBJ);
         scanning.pushKV("duration", pwallet->ScanningDuration() / 1000);
@@ -1063,6 +1142,8 @@ Span<const CRPCCommand> GetWalletRPCCommands()
         {"wallet", &getunconfirmedbalance},
         {"wallet", &getbalances},
         {"wallet", &getwalletinfo},
+        {"wallet", &setwalletstaking},
+        {"wallet", &setstakingreserve},
         {"wallet", &importaddress},
         {"wallet", &importdescriptors},
         {"wallet", &importmulti},

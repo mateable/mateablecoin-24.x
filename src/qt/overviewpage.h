@@ -38,6 +38,7 @@ public:
     void setPriceData();
     void setAnnouncementData();
     void setStakingInfoData();
+    void setStakingStatusLine();
     void setClientModel(ClientModel *clientModel);
     void setWalletModel(WalletModel *walletModel);
     void showOutOfSyncWarning(bool fShow);

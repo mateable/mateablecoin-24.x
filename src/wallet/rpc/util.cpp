@@ -81,6 +81,9 @@ void EnsureWalletIsUnlocked(const CWallet& wallet)
     if (wallet.IsLocked()) {
         throw JSONRPCError(RPC_WALLET_UNLOCK_NEEDED, "Error: Please enter the wallet passphrase with walletpassphrase first.");
     }
+    if (wallet.IsUnlockedForStakingOnly()) {
+        throw JSONRPCError(RPC_WALLET_UNLOCK_NEEDED, "Error: Wallet is unlocked for staking only. Unlock it fully with walletpassphrase (stakingonly=false) first.");
+    }
 }
 
 WalletContext& EnsureWalletContext(const std::any& context)

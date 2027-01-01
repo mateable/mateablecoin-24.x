@@ -123,7 +123,7 @@ void StartThreadStakeMiner(wallet::WalletContext& wallet_context, ChainstateMana
     nMinStakeInterval = gArgs.GetIntArg("-minstakeinterval", 0);
     nMinerSleep = gArgs.GetIntArg("-minersleep", 500);
 
-    if (!gArgs.GetBoolArg("-staking", true)) {
+    if (!StakingAllowed()) {
         LogPrintf("Staking disabled\n");
     } else {
         auto vpwallets = GetWallets(wallet_context);
@@ -133,6 +133,10 @@ void StartThreadStakeMiner(wallet::WalletContext& wallet_context, ChainstateMana
             return;
         }
         size_t nThreads = std::min(nWallets, (size_t)gArgs.GetIntArg("-stakingthreads", 1));
+
+        // clear the stop flag left by the last StopThreadStakeMiner before the new threads
+        // start, otherwise they can see it and exit at once
+        fStopMinerProc = false;
 
         size_t nPerThread = nWallets / nThreads;
         for (size_t i = 0; i < nThreads; ++i) {
@@ -163,6 +167,7 @@ void StopThreadStakeMiner()
         t->thread.join();
     }
     vStakeThreads.clear();
+    fIsStaking = false; // getstakinginfo "staking" must not stay true after the threads stop
 }
 
 void WakeThreadStakeMiner(wallet::CWallet* pwallet)
@@ -225,6 +230,8 @@ bool SignBlockWithKey(CBlock& block, wallet::CWallet* wallet, const CKey& key)
 
 bool SignBlock(CBlock& block, CBlockIndex* pindexPrev, wallet::CWallet* wallet, int nHeight, int64_t nSearchTime, Chainstate& chain_state)
 {
+    // The staker may sign even when the wallet is unlocked for staking only.
+    wallet::StakeSigningScope stake_scope;
     LogPrintf("%s: Height %d\n", __func__, nHeight);
 
     if (block.vtx.size() < 1) {
@@ -282,7 +289,7 @@ void ThreadStakeMiner(size_t nThreadID, std::vector<std::shared_ptr<wallet::CWal
     int nBestHeight;
     int64_t nBestTime;
 
-    if (!gArgs.GetBoolArg("-staking", true)) {
+    if (!StakingAllowed()) {
         LogPrint(BCLog::POS, "%s: -staking is false.\n", __func__);
         return;
     }

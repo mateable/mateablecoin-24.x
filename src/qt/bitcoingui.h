@@ -141,6 +141,7 @@ private:
     QToolBar* appToolBar = nullptr;
     QAction* overviewAction = nullptr;
     QAction* historyAction = nullptr;
+    QAction* stakingTabAction = nullptr;
     QAction* quitAction = nullptr;
     QAction* sendCoinsAction = nullptr;
     QAction* usedSendingAddressesAction = nullptr;
@@ -153,6 +154,9 @@ private:
     QAction* receiveCoinsAction = nullptr;
     QAction* optionsAction = nullptr;
     QAction* toggleStakingAction = nullptr;
+    QAction* stakeThisWalletAction = nullptr;
+    QAction* unlockStakingOnlyAction = nullptr;
+    QAction* lockWalletAction = nullptr;
     QAction* encryptWalletAction = nullptr;
     QAction* backupWalletAction = nullptr;
     QAction* changePassphraseAction = nullptr;
@@ -287,6 +291,8 @@ public Q_SLOTS:
     void gotoOverviewPage();
     /** Switch to history (transactions) page */
     void gotoHistoryPage();
+    /** Switch to staking page */
+    void gotoStakingPage();
     /** Switch to receive coins page */
     void gotoReceiveCoinsPage();
     /** Switch to send coins page */
@@ -301,6 +307,14 @@ public Q_SLOTS:
 
     /** Toggle staking */
     void toggleStaking();
+    /** Turn staking on/off for the wallet being shown */
+    void toggleThisWalletStaking(bool enabled);
+    /** Unlock the wallet being shown for staking only */
+    void unlockForStakingOnly();
+    /** Lock the wallet being shown */
+    void lockCurrentWallet();
+    /** Staking icon clicked: grey = do what is needed to stake with the wallet shown, green = stop staking */
+    void stakingIconClicked();
 
     /** Show open dialog */
     void openClicked();

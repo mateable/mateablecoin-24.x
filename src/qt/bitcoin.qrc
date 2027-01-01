@@ -51,6 +51,7 @@
         <file alias="staking_inactive">res/icons/staking_inactive.png</file>
         <file alias="staking_stalled">res/icons/staking_stalled.png</file>
         <file alias="staking_active">res/icons/staking_active.png</file>
+        <file alias="staking_tab">res/icons/staking_tab.png</file>
 
     </qresource>
     <qresource prefix="/icons-light">

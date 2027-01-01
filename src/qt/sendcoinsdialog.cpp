@@ -34,6 +34,8 @@
 #include <fstream>
 #include <memory>
 
+#include <algorithm>
+#include <QMessageBox>
 #include <QFontMetrics>
 #include <QScrollBar>
 #include <QSettings>
@@ -480,6 +482,35 @@ void SendCoinsDialog::sendButtonClicked([[maybe_unused]] bool checked)
     QString question_string, informative_text, detailed_text;
     if (!PrepareSendText(question_string, informative_text, detailed_text)) return;
     assert(m_current_transaction);
+
+    // Staking reserve / warning: only when this wallet stakes
+    if (model->wallet().getStakingEnabled()) {
+        const BitcoinUnit unit = model->getOptionsModel()->getDisplayUnit();
+        const CAmount balance = model->getCachedBalance().balance;
+        const CAmount spend = m_current_transaction->getTotalTransactionAmount() + m_current_transaction->getTransactionFee();
+        const CAmount left = std::max<CAmount>(0, balance - spend);
+        const CAmount reserve = model->wallet().getStakeReserve();
+        if (reserve > 0 && left < reserve) {
+            const CAmount can_send = std::max<CAmount>(0, balance - reserve - m_current_transaction->getTransactionFee());
+            QMessageBox::warning(this, tr("Staking reserve"),
+                tr("This wallet keeps at least %1 staking.<br>After this send only %2 would be left.<br><br>"
+                   "You can send up to <b>%3</b> now. To send more, lower the reserve on the Staking tab or stop staking with this wallet.")
+                    .arg(BitcoinUnits::formatWithUnit(unit, reserve), BitcoinUnits::formatWithUnit(unit, left), BitcoinUnits::formatWithUnit(unit, can_send)));
+            fNewRecipientAllowed = true;
+            return;
+        }
+        if (reserve == 0 && balance > 0 && left * 10 < balance) {
+            const auto r = QMessageBox::question(this, tr("This stops most of your staking"),
+                tr("This wallet is staking. After this send only %1 would be left to stake.<br><br>Send anyway?<br>"
+                   "<small>(You can set a staking reserve on the Staking tab to prevent this.)</small>")
+                    .arg(BitcoinUnits::formatWithUnit(unit, left)),
+                QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel);
+            if (r != QMessageBox::Yes) {
+                fNewRecipientAllowed = true;
+                return;
+            }
+        }
+    }
 
     const QString confirmation = tr("Confirm send coins");
     const bool enable_send{!model->wallet().privateKeysDisabled() || model->wallet().hasExternalSigner()};

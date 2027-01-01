@@ -1261,6 +1261,9 @@ static RPCHelpMan setstaking()
     UniValue obj(UniValue::VOBJ);
 
     bool action = request.params[0].isNull() ? false : request.params[0].get_bool();
+    if (action && !StakingAllowed()) {
+        throw JSONRPCError(RPC_MISC_ERROR, "Staking is disabled on this node (started with -staking=0)");
+    }
     if (action) {
         stakeman_request_start();
     } else {

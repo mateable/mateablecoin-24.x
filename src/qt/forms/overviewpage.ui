@@ -453,6 +453,26 @@
   </property>
  </widget>
 </item>
+<item row="10" column="0">
+ <widget class="QLabel" name="labelStakingStatusText">
+  <property name="text">
+   <string>Staking Status:</string>
+  </property>
+ </widget>
+</item>
+<item row="10" column="1">
+ <widget class="QLabel" name="labelStakingStatus">
+  <property name="toolTip">
+   <string>Whether this wallet is staking right now</string>
+  </property>
+  <property name="text">
+   <string notr="true">--</string>
+  </property>
+  <property name="alignment">
+   <set>Qt::AlignRight|Qt::AlignTrailing|Qt::AlignVCenter</set>
+  </property>
+ </widget>
+</item>
 
             <item row="0" column="2">
              <widget class="QLabel" name="labelWatchonly">

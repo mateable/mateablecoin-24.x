@@ -89,7 +89,9 @@ void WalletModel::updateStatus()
 {
     EncryptionStatus newEncryptionStatus = getEncryptionStatus();
 
-    if(cachedEncryptionStatus != newEncryptionStatus) {
+    const bool staking_only = m_wallet->isUnlockedForStakingOnly();
+    if(cachedEncryptionStatus != newEncryptionStatus || staking_only != m_cached_staking_only) {
+        m_cached_staking_only = staking_only;
         Q_EMIT encryptionStatusChanged();
     }
 }
@@ -477,7 +479,8 @@ WalletModel::UnlockContext::~UnlockContext()
 {
     if(valid && relock)
     {
-        wallet->setWalletLocked(true);
+        // a wallet that was unlocked for staking only goes back to that, so staking continues
+        if (!wallet->wallet().relockToStakingOnly()) wallet->setWalletLocked(true);
     }
 }
 

@@ -470,20 +470,52 @@ void CWallet::UpgradeDescriptorCache()
     SetWalletFlag(WALLET_FLAG_LAST_HARDENED_XPUB_CACHED);
 }
 
-bool CWallet::Unlock(const SecureString& strWalletPassphrase, bool accept_no_keys)
+static thread_local bool g_stake_signing{false};
+
+StakeSigningScope::StakeSigningScope() : m_prev(g_stake_signing) { g_stake_signing = true; }
+StakeSigningScope::~StakeSigningScope() { g_stake_signing = m_prev; }
+
+bool CWallet::SigningBlockedForStakingOnly() const
+{
+    return IsUnlockedForStakingOnly() && !g_stake_signing;
+}
+
+std::atomic<bool> g_opened_wallets_stake_off{false};
+
+void CWallet::SetStakingEnabled(bool enabled, bool owner_choice)
+{
+    if (owner_choice) SetWalletFlag(WALLET_FLAG_STAKING_CHOSEN);
+    if (enabled) {
+        UnsetWalletFlag(WALLET_FLAG_STAKING_DISABLED);
+    } else {
+        SetWalletFlag(WALLET_FLAG_STAKING_DISABLED);
+    }
+    fStakingEnabled = enabled;
+}
+
+bool CWallet::Unlock(const SecureString& strWalletPassphrase, bool accept_no_keys, bool staking_only)
 {
     CCrypter crypter;
     CKeyingMaterial _vMasterKey;
 
     {
         LOCK(cs_wallet);
+        // Set the mode before the keys become available so there is never a moment where a staking-only
+        // unlock is a full unlock; restored below if the passphrase is wrong.
+        const bool prev_staking_only = m_unlocked_staking_only;
+        const bool was_staking_only = IsUnlockedForStakingOnly();
+        m_unlocked_staking_only = staking_only;
         for (const MasterKeyMap::value_type& pMasterKey : mapMasterKeys)
         {
-            if(!crypter.SetKeyFromPassphrase(strWalletPassphrase, pMasterKey.second.vchSalt, pMasterKey.second.nDeriveIterations, pMasterKey.second.nDerivationMethod))
+            if(!crypter.SetKeyFromPassphrase(strWalletPassphrase, pMasterKey.second.vchSalt, pMasterKey.second.nDeriveIterations, pMasterKey.second.nDerivationMethod)) {
+                m_unlocked_staking_only = prev_staking_only;
                 return false;
+            }
             if (!crypter.Decrypt(pMasterKey.second.vchCryptedKey, _vMasterKey))
                 continue; // try another master key
             if (Unlock(_vMasterKey, accept_no_keys)) {
+                // full unlock over staking-only: remember to go back to staking-only on relock
+                m_return_to_staking_only = !staking_only && (was_staking_only || m_return_to_staking_only);
                 // Now that we've unlocked, upgrade the key metadata
                 UpgradeKeyMetadata();
                 // Now that we've unlocked, upgrade the descriptor cache
@@ -491,6 +523,7 @@ bool CWallet::Unlock(const SecureString& strWalletPassphrase, bool accept_no_key
                 return true;
             }
         }
+        m_unlocked_staking_only = prev_staking_only;
     }
     return false;
 }
@@ -1583,6 +1616,7 @@ bool CWallet::LoadWalletFlags(uint64_t flags)
         return false;
     }
     m_wallet_flags = flags;
+    fStakingEnabled = !(flags & WALLET_FLAG_STAKING_DISABLED);
 
     return true;
 }
@@ -2075,6 +2109,12 @@ bool CWallet::SignTransaction(CMutableTransaction& tx) const
 
 bool CWallet::SignTransaction(CMutableTransaction& tx, const std::map<COutPoint, Coin>& coins, int sighash, std::map<int, bilingual_str>& input_errors) const
 {
+    if (SigningBlockedForStakingOnly()) {
+        for (unsigned int i = 0; i < tx.vin.size(); ++i) {
+            input_errors[i] = Untranslated("Wallet is unlocked for staking only");
+        }
+        return false;
+    }
     // Try to sign with all ScriptPubKeyMans
     for (ScriptPubKeyMan* spk_man : GetAllScriptPubKeyMans()) {
         // spk_man->SignTransaction will return true if the transaction is complete,
@@ -2093,6 +2133,8 @@ TransactionError CWallet::FillPSBT(PartiallySignedTransaction& psbtx, bool& comp
     if (n_signed) {
         *n_signed = 0;
     }
+    // A wallet unlocked for staking only fills in everything except signatures, like a locked wallet.
+    if (sign && SigningBlockedForStakingOnly()) sign = false;
     LOCK(cs_wallet);
     // Get all of the previous transactions
     for (unsigned int i = 0; i < psbtx.tx->vin.size(); ++i) {
@@ -2171,6 +2213,7 @@ TransactionError CWallet::FillPSBT(PartiallySignedTransaction& psbtx, bool& comp
 
 SigningResult CWallet::SignMessage(const std::string& message, const PKHash& pkhash, std::string& str_sig) const
 {
+    if (SigningBlockedForStakingOnly()) return SigningResult::PRIVATE_KEY_NOT_AVAILABLE;
     SignatureData sigdata;
     CScript script_pub_key = GetScriptForDestination(pkhash);
     for (const auto& spk_man_pair : m_spk_managers) {
@@ -2963,7 +3006,8 @@ std::shared_ptr<CWallet> CWallet::Create(WalletContext& context, const std::stri
         // ensure this wallet.dat can only be opened by clients supporting HD with chain split and expects no default key
         walletInstance->SetMinVersion(FEATURE_LATEST);
 
-        walletInstance->InitWalletFlags(wallet_creation_flags);
+        // New wallets don't stake until the owner turns it on (setwalletstaking / Qt menu)
+        walletInstance->InitWalletFlags(wallet_creation_flags | WALLET_FLAG_STAKING_DISABLED);
 
         // Only create LegacyScriptPubKeyMan when not descriptor wallet
         if (!walletInstance->IsWalletFlagSet(WALLET_FLAG_DESCRIPTORS)) {
@@ -3148,6 +3192,13 @@ std::shared_ptr<CWallet> CWallet::Create(WalletContext& context, const std::stri
         walletInstance->WalletLogPrintf("setKeyPool.size() = %u\n",      walletInstance->GetKeyPoolSize());
         walletInstance->WalletLogPrintf("mapWallet.size() = %u\n",       walletInstance->mapWallet.size());
         walletInstance->WalletLogPrintf("m_address_book.size() = %u\n",  walletInstance->m_address_book.size());
+
+        // Wallet window: a wallet opened after start-up doesn't stake until the owner turns it on, like a new
+        // wallet. Done before the wallet is added to the wallet list, so the staker never sees it switched on.
+        if (g_opened_wallets_stake_off && walletInstance->fStakingEnabled && !walletInstance->IsWalletFlagSet(WALLET_FLAG_STAKING_CHOSEN)) {
+            walletInstance->SetStakingEnabled(false, /*owner_choice=*/false);
+            walletInstance->WalletLogPrintf("Opened after start-up: staking is off for this wallet until turned on\n");
+        }
     }
 
     return walletInstance;
@@ -3422,8 +3473,32 @@ bool CWallet::Lock()
             memory_cleanse(vMasterKey.data(), vMasterKey.size() * sizeof(decltype(vMasterKey)::value_type));
             vMasterKey.clear();
         }
+        m_unlocked_staking_only = false;
+        m_return_to_staking_only = false;
     }
 
+    NotifyStatusChanged(this);
+    return true;
+}
+
+bool CWallet::SetStakeReserve(CAmount amount)
+{
+    if (amount < 0 || !MoneyRange(amount)) return false;
+    LOCK(cs_wallet);
+    if (!WalletBatch(GetDatabase()).WriteStakeReserve(amount)) return false;
+    m_stake_reserve = amount;
+    return true;
+}
+
+bool CWallet::RelockToStakingOnly()
+{
+    {
+        LOCK(cs_wallet);
+        if (!m_return_to_staking_only || IsLocked()) return false;
+        m_unlocked_staking_only = true;
+        m_return_to_staking_only = false;
+        nRelockTime = 0;
+    }
     NotifyStatusChanged(this);
     return true;
 }

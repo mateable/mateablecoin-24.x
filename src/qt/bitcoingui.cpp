@@ -2,6 +2,7 @@
 // Distributed under the MIT software license, see the accompanying
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
+#include <shutdown.h>
 #include <qt/bitcoingui.h>
 
 #include <qt/bitcoinunits.h>
@@ -28,6 +29,7 @@
 #include <util/moneystr.h>
 #include <wallet/receive.h>
 #include <qt/walletcontroller.h>
+#include <qt/askpassphrasedialog.h>
 #include <qt/walletframe.h>
 #include <qt/walletmodel.h>
 #include <qt/walletview.h>
@@ -62,6 +64,7 @@
 #include <QMenu>
 #include <QMenuBar>
 #include <QMessageBox>
+#include <QPainter>
 #include <QMimeData>
 #include <QProgressDialog>
 #include <QScreen>
@@ -234,7 +237,7 @@ BitcoinGUI::BitcoinGUI(interfaces::Node& node, const PlatformStyle *_platformSty
     connect(progressBar, &GUIUtil::ClickableProgressBar::clicked, this, &BitcoinGUI::showModalOverlay);
 #ifdef ENABLE_WALLET
     if (walletFrame) {
-        connect(labelStakingIcon, &GUIUtil::ClickableLabel::clicked, this, [this](const QPoint&){ toggleStaking(); });
+        connect(labelStakingIcon, &GUIUtil::ClickableLabel::clicked, this, [this](const QPoint&){ stakingIconClicked(); });
     }
 #endif
 
@@ -303,6 +306,13 @@ void BitcoinGUI::createActions()
     historyAction->setShortcut(QKeySequence(QStringLiteral("Alt+4")));
     tabGroup->addAction(historyAction);
 
+    stakingTabAction = new QAction(platformStyle->SingleColorIcon(":/icons/staking_tab"), tr("S&taking"), this);
+    stakingTabAction->setStatusTip(tr("Staking status, controls, reserve and recent stakes"));
+    stakingTabAction->setToolTip(stakingTabAction->statusTip());
+    stakingTabAction->setCheckable(true);
+    stakingTabAction->setShortcut(QKeySequence(QStringLiteral("Alt+5")));
+    tabGroup->addAction(stakingTabAction);
+
 #ifdef ENABLE_WALLET
     // These showNormalIfMinimized are needed because Send Coins and Receive Coins
     // can be triggered from the tray menu, and need to show the GUI to be useful.
@@ -314,6 +324,8 @@ void BitcoinGUI::createActions()
     connect(receiveCoinsAction, &QAction::triggered, this, &BitcoinGUI::gotoReceiveCoinsPage);
     connect(historyAction, &QAction::triggered, [this]{ showNormalIfMinimized(); });
     connect(historyAction, &QAction::triggered, this, &BitcoinGUI::gotoHistoryPage);
+    connect(stakingTabAction, &QAction::triggered, [this]{ showNormalIfMinimized(); });
+    connect(stakingTabAction, &QAction::triggered, this, &BitcoinGUI::gotoStakingPage);
 #endif // ENABLE_WALLET
 
     quitAction = new QAction(tr("E&xit"), this);
@@ -334,8 +346,15 @@ void BitcoinGUI::createActions()
 
     // Staking starts automatically at startup when -staking=1 is set; show the matching state.
     m_is_staking = gArgs.GetBoolArg("-staking", false);
-    toggleStakingAction = new QAction(m_is_staking ? tr("Disable staking...") : tr("Enable staking..."), this);
-    toggleStakingAction->setStatusTip(m_is_staking ? tr("Disable staking on current wallet") : tr("Enable staking on current wallet"));
+    toggleStakingAction = new QAction(m_is_staking ? tr("Disable Staking") : tr("Enable Staking"), this);
+    toggleStakingAction->setStatusTip(m_is_staking ? tr("Stop staking for every loaded wallet") : tr("Start staking for every loaded wallet that has staking turned on"));
+    stakeThisWalletAction = new QAction(tr("Stake With This Wallet"), this);
+    stakeThisWalletAction->setStatusTip(tr("Include the wallet shown when staking is enabled; other wallets are not affected"));
+    stakeThisWalletAction->setCheckable(true);
+    unlockStakingOnlyAction = new QAction(tr("Unlock for Staking Only…"), this);
+    unlockStakingOnlyAction->setStatusTip(tr("Let this encrypted wallet stake while sending stays locked"));
+    lockWalletAction = new QAction(tr("Lock Wallet"), this);
+    lockWalletAction->setStatusTip(tr("Lock this encrypted wallet (staking with it stops)"));
     toggleStakingAction->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_T));
     encryptWalletAction = new QAction(tr("&Encrypt Wallet…"), this);
     encryptWalletAction->setStatusTip(tr("Encrypt the private keys that belong to your wallet"));
@@ -410,6 +429,12 @@ void BitcoinGUI::createActions()
     if(walletFrame)
     {
         connect(toggleStakingAction, &QAction::triggered, this, &BitcoinGUI::toggleStaking);
+        connect(stakeThisWalletAction, &QAction::triggered, this, [this] {
+            WalletModel* const wm = walletFrame ? walletFrame->currentWalletModel() : nullptr;
+            if (wm) toggleThisWalletStaking(!wm->wallet().getStakingEnabled());
+        });
+        connect(unlockStakingOnlyAction, &QAction::triggered, this, &BitcoinGUI::unlockForStakingOnly);
+        connect(lockWalletAction, &QAction::triggered, this, &BitcoinGUI::lockCurrentWallet);
         connect(encryptWalletAction, &QAction::triggered, walletFrame, &WalletFrame::encryptWallet);
         connect(backupWalletAction, &QAction::triggered, walletFrame, &WalletFrame::backupWallet);
         connect(changePassphraseAction, &QAction::triggered, walletFrame, &WalletFrame::changePassphrase);
@@ -529,8 +554,14 @@ void BitcoinGUI::createMenuBar()
     if(walletFrame)
     {
         settings->addAction(encryptWalletAction);
-        settings->addAction(toggleStakingAction);
         settings->addAction(changePassphraseAction);
+        settings->addAction(unlockStakingOnlyAction);
+        settings->addAction(lockWalletAction);
+        settings->addSeparator();
+        settings->addAction(toggleStakingAction);
+        settings->addAction(stakeThisWalletAction);
+        // refresh the items (staking can also change from the console or the status dot)
+        connect(settings, &QMenu::aboutToShow, this, [this] { if (walletFrame) { updateWalletStatus(); setStakingStatus(); } });
         settings->addSeparator();
         settings->addAction(m_mask_values_action);
         settings->addSeparator();
@@ -606,6 +637,7 @@ void BitcoinGUI::createToolBars()
         toolbar->addAction(sendCoinsAction);
         toolbar->addAction(receiveCoinsAction);
         toolbar->addAction(historyAction);
+        toolbar->addAction(stakingTabAction);
         overviewAction->setChecked(true);
 
 #ifdef ENABLE_WALLET
@@ -803,10 +835,16 @@ void BitcoinGUI::removeAllWallets()
 void BitcoinGUI::setWalletActionsEnabled(bool enabled)
 {
     toggleStakingAction->setEnabled(enabled);
+    stakeThisWalletAction->setEnabled(enabled);
+    if (!enabled) {
+        unlockStakingOnlyAction->setEnabled(false);
+        lockWalletAction->setEnabled(false);
+    }
     overviewAction->setEnabled(enabled);
     sendCoinsAction->setEnabled(enabled);
     receiveCoinsAction->setEnabled(enabled);
     historyAction->setEnabled(enabled);
+    stakingTabAction->setEnabled(enabled);
     encryptWalletAction->setEnabled(enabled);
     backupWalletAction->setEnabled(enabled);
     changePassphraseAction->setEnabled(enabled);
@@ -946,18 +984,110 @@ void BitcoinGUI::showHelpMessageClicked()
 #ifdef ENABLE_WALLET
 void BitcoinGUI::toggleStaking()
 {
+    m_is_staking = fStakerRunning; // follow the real state (staking can also be switched with setstaking)
     if (!m_is_staking) {
+        stakeman_allow_from_gui(); // the user asked for it: Enable always works in the window
         m_is_staking = true;
         stakeman_request_start();
-        toggleStakingAction->setText("Disable staking...");
-        toggleStakingAction->setStatusTip("Disable staking on current wallet");
+        toggleStakingAction->setText(tr("Disable Staking"));
+        toggleStakingAction->setStatusTip(tr("Stop staking for every loaded wallet"));
+#ifdef ENABLE_WALLET
+        // If the wallet on screen has "Stake With This Wallet" off, Enable would look like it did nothing
+        // (its dot stays grey). Offer to include it right away.
+        WalletModel* const wm = walletFrame ? walletFrame->currentWalletModel() : nullptr;
+        if (wm && !wm->wallet().getStakingEnabled()) {
+            setStakingStatus();
+            const auto answer = QMessageBox::question(this, tr("Staking"),
+                tr("Staking is now <b>enabled</b>.<br><br>The wallet shown, \"%1\", has <b>Stake With This Wallet</b> turned off, so it will not stake.<br><br>Stake with this wallet too?").arg(wm->getDisplayName().toHtmlEscaped()),
+                QMessageBox::Yes | QMessageBox::No, QMessageBox::Yes);
+            if (answer == QMessageBox::Yes) {
+                wm->wallet().setStakingEnabled(true);
+                updateWalletStatus();
+            }
+        }
+#endif
     } else {
         m_is_staking = false;
         stakeman_request_stop();
-        toggleStakingAction->setText("Enable staking...");
-        toggleStakingAction->setStatusTip("Enable staking on current wallet");
+        toggleStakingAction->setText(tr("Enable Staking"));
+        toggleStakingAction->setStatusTip(tr("Start staking for every loaded wallet that has staking turned on"));
     }
     setStakingStatus();
+}
+
+void BitcoinGUI::stakingIconClicked()
+{
+#ifdef ENABLE_WALLET
+    WalletModel* const wm = walletFrame ? walletFrame->currentWalletModel() : nullptr;
+    const bool wallet_off = wm && !wm->wallet().getStakingEnabled();
+    const bool wallet_locked = wm && wm->wallet().isCrypted() && wm->wallet().isLocked() && !wm->wallet().isUnlockedForStakingOnly();
+    m_is_staking = fStakerRunning;
+    if (m_is_staking && !wallet_off && !wallet_locked) {
+        toggleStaking(); // green: stop staking
+        return;
+    }
+    // grey: turn on whatever is stopping the wallet shown from staking
+    if (!m_is_staking) toggleStaking();
+    if (wallet_off) {
+        wm->wallet().setStakingEnabled(true);
+    }
+    if (wallet_locked) {
+        AskPassphraseDialog dlg(AskPassphraseDialog::UnlockStakingOnly, this);
+        dlg.setModel(wm);
+        dlg.exec();
+    }
+    if (walletFrame) updateWalletStatus();
+    setStakingStatus();
+#else
+    toggleStaking();
+#endif
+}
+
+void BitcoinGUI::toggleThisWalletStaking(bool enabled)
+{
+#ifdef ENABLE_WALLET
+    WalletModel* const wallet_model = walletFrame ? walletFrame->currentWalletModel() : nullptr;
+    if (!wallet_model) return;
+    wallet_model->wallet().setStakingEnabled(enabled);
+    // ticking it while staking is off: start staking too, that's what the user wants
+    const bool started = enabled && !fStakerRunning;
+    if (started) {
+        stakeman_allow_from_gui();
+        m_is_staking = true;
+        stakeman_request_start();
+        toggleStakingAction->setText(tr("Disable Staking"));
+        toggleStakingAction->setStatusTip(tr("Stop staking for every loaded wallet"));
+    }
+    updateWalletStatus();
+    setStakingStatus();
+    const QString name = wallet_model->getDisplayName();
+    QMessageBox::information(this, tr("Staking"),
+        started ? tr("Staking is now <b>ON</b> for wallet \"%1\", and staking has been enabled.").arg(name.toHtmlEscaped())
+        : enabled ? tr("Staking is now <b>ON</b> for wallet \"%1\". It stakes whenever staking is enabled and the wallet is unlocked.").arg(name.toHtmlEscaped())
+                : tr("Staking is now <b>OFF</b> for wallet \"%1\". Other wallets are not affected.").arg(name.toHtmlEscaped()));
+#endif
+}
+
+void BitcoinGUI::unlockForStakingOnly()
+{
+#ifdef ENABLE_WALLET
+    WalletModel* const wallet_model = walletFrame ? walletFrame->currentWalletModel() : nullptr;
+    if (!wallet_model) return;
+    AskPassphraseDialog dlg(AskPassphraseDialog::UnlockStakingOnly, this);
+    dlg.setModel(wallet_model);
+    dlg.exec();
+    updateWalletStatus();
+#endif
+}
+
+void BitcoinGUI::lockCurrentWallet()
+{
+#ifdef ENABLE_WALLET
+    WalletModel* const wallet_model = walletFrame ? walletFrame->currentWalletModel() : nullptr;
+    if (!wallet_model) return;
+    wallet_model->wallet().lock();
+    updateWalletStatus();
+#endif
 }
 
 void BitcoinGUI::openClicked()
@@ -979,6 +1109,12 @@ void BitcoinGUI::gotoHistoryPage()
 {
     historyAction->setChecked(true);
     if (walletFrame) walletFrame->gotoHistoryPage();
+}
+
+void BitcoinGUI::gotoStakingPage()
+{
+    stakingTabAction->setChecked(true);
+    if (walletFrame) walletFrame->gotoStakingPage();
 }
 
 void BitcoinGUI::gotoReceiveCoinsPage()
@@ -1010,6 +1146,8 @@ void BitcoinGUI::gotoLoadPSBT(bool from_clipboard)
 
 void BitcoinGUI::updateNetworkState()
 {
+    // a queued "connections changed" signal can arrive after shutdown has cleared the client model
+    if (!clientModel) return;
     int count = clientModel->getNumConnections();
     QString icon;
     switch(count)
@@ -1283,6 +1421,7 @@ void BitcoinGUI::changeEvent(QEvent *e)
         sendCoinsAction->setIcon(platformStyle->SingleColorIcon(QStringLiteral(":/icons/send")));
         receiveCoinsAction->setIcon(platformStyle->SingleColorIcon(QStringLiteral(":/icons/receiving_addresses")));
         historyAction->setIcon(platformStyle->SingleColorIcon(QStringLiteral(":/icons/history")));
+        stakingTabAction->setIcon(platformStyle->SingleColorIcon(QStringLiteral(":/icons/staking_tab")));
     }
 
     QMainWindow::changeEvent(e);
@@ -1415,6 +1554,26 @@ static int64_t g_stakingEtaSeconds = 0;
 
 void BitcoinGUI::setStakingStatus()
 {
+    if (ShutdownRequested()) return; // closing: wallet models are being freed, don't touch them
+    // keep the menu in step with the real staking state (the dot, the menu and setstaking can all change it)
+    if (m_is_staking != fStakerRunning.load() && toggleStakingAction) {
+        m_is_staking = fStakerRunning;
+        toggleStakingAction->setText(m_is_staking ? tr("Disable Staking") : tr("Enable Staking"));
+        toggleStakingAction->setStatusTip(m_is_staking ? tr("Stop staking for every loaded wallet") : tr("Start staking for every loaded wallet that has staking turned on"));
+    }
+#ifdef ENABLE_WALLET
+    if (walletFrame && unlockStakingOnlyAction && lockWalletAction) {
+        WalletModel* const cur = walletFrame->currentWalletModel();
+        if (cur) {
+            const bool so = cur->wallet().isUnlockedForStakingOnly();
+            const bool crypted = cur->wallet().isCrypted();
+            unlockStakingOnlyAction->setVisible(crypted);
+            lockWalletAction->setVisible(crypted);
+            unlockStakingOnlyAction->setEnabled(crypted && !so);
+            lockWalletAction->setEnabled(crypted && (so || !cur->wallet().isLocked()));
+        }
+    }
+#endif
 #ifdef ENABLE_WALLET
     static int nStakingEtaCounter = 0;
     if (fStakerRunning && walletFrame && (nStakingEtaCounter++ % 10 == 0)) {
@@ -1436,7 +1595,22 @@ void BitcoinGUI::setStakingStatus()
             etaTooltip = tr("\nNo balance currently eligible to stake");
         }
 #endif
-        if (!fTryToSync) {
+        QString blocked;
+#ifdef ENABLE_WALLET
+        if (walletFrame) {
+            WalletModel* const wm = walletFrame->currentWalletModel();
+            if (wm && !wm->wallet().getStakingEnabled()) {
+                blocked = tr("This wallet is not staking: staking is turned off for it (Settings → Stake With This Wallet).");
+            } else if (wm && wm->wallet().isCrypted() && wm->wallet().isLocked() && !wm->wallet().isUnlockedForStakingOnly()) {
+                blocked = tr("This wallet is not staking: it is locked (Settings → Unlock for Staking Only).");
+            }
+        }
+#endif
+        if (!blocked.isEmpty()) {
+           labelStakingIcon->show();
+           labelStakingIcon->setPixmap(platformStyle->SingleColorIcon(":/icons/staking_inactive").pixmap(STATUSBAR_ICONSIZE, STATUSBAR_ICONSIZE));
+           labelStakingIcon->setToolTip(blocked + tr("\nClick to start staking with this wallet"));
+        } else if (!fTryToSync) {
            labelStakingIcon->show();
            labelStakingIcon->setPixmap(platformStyle->SingleColorIcon(":/icons/staking_active").pixmap(STATUSBAR_ICONSIZE, STATUSBAR_ICONSIZE));
            labelStakingIcon->setToolTip(tr("Staking is active — click to disable") + etaTooltip);
@@ -1496,8 +1670,29 @@ void BitcoinGUI::updateWalletStatus()
         return;
     }
     WalletModel * const walletModel = walletView->getWalletModel();
-    setEncryptionStatus(walletModel->getEncryptionStatus());
+    const int status = walletModel->getEncryptionStatus();
+    setEncryptionStatus(status);
     setHDStatus(walletModel->wallet().privateKeysDisabled(), walletModel->wallet().hdEnabled());
+
+    // per-wallet staking items
+    const bool staking_only = walletModel->wallet().isUnlockedForStakingOnly();
+    const bool encrypted = status == WalletModel::Locked || status == WalletModel::Unlocked;
+    stakeThisWalletAction->setChecked(walletModel->wallet().getStakingEnabled());
+    setStakingStatus();
+    unlockStakingOnlyAction->setVisible(encrypted);
+    lockWalletAction->setVisible(encrypted);
+    unlockStakingOnlyAction->setEnabled(encrypted && !staking_only);
+    lockWalletAction->setEnabled(status == WalletModel::Unlocked || staking_only);
+    if (staking_only) {
+        // green lock: encrypted, staking, sending locked
+        QPixmap pm = platformStyle->SingleColorIcon(":/icons/lock_closed").pixmap(STATUSBAR_ICONSIZE, STATUSBAR_ICONSIZE);
+        QPainter p(&pm);
+        p.setCompositionMode(QPainter::CompositionMode_SourceIn);
+        p.fillRect(pm.rect(), QColor(0x00, 0xd6, 0x8f));
+        p.end();
+        labelWalletEncryptionIcon->setPixmap(pm);
+        labelWalletEncryptionIcon->setToolTip(tr("Wallet is <b>encrypted</b> and <b>unlocked for staking only</b>. Sending stays locked."));
+    }
 }
 #endif // ENABLE_WALLET
 
