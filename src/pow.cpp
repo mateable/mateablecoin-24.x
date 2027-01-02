@@ -272,6 +272,14 @@ unsigned int GetNextWorkRequiredPoS(const CBlockIndex* pindexLast, const Consens
 
 unsigned int GetNextWorkRequired(const CBlockIndex* pindexLast, const CBlockHeader *pblock, bool fProofOfStake, const Consensus::Params& params)
 {
+    // Networks with retargeting turned off (only regtest) keep the starting
+    // difficulty forever. The multi-algo and PoS rules below never checked this
+    // setting, so regtest difficulty went up after ~60 fast blocks and the
+    // test framework could not mine its 200-block starter chain.
+    if (params.fPowNoRetargeting) {
+        return UintToArith256(fProofOfStake ? params.posLimit : params.powLimit).GetCompact();
+    }
+
     // legacy
     int nHeight = pindexLast->nHeight + 1;
     if (nHeight < params.nMultiAlgoStartBlock) {
