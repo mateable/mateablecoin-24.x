@@ -188,7 +188,10 @@ class MempoolPersistTest(BitcoinTestFramework):
 
     def test_persist_unbroadcast(self):
         node0 = self.nodes[0]
-        self.start_node(0)
+        # MateableCoin: let init finish first, so the "Done loading" wait below
+        # can't pick up this start's message instead of the restart's
+        with node0.wait_for_debug_log([b"init message: Done loading"]):
+            self.start_node(0)
 
         # clear out mempool
         self.generate(node0, 1, sync_fun=self.no_op)
