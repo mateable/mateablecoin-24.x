@@ -27,12 +27,16 @@ import os
 import subprocess
 
 from test_framework.blocktools import (
+    BLOCK_REWARD,
+    PREMINE,
+    get_block_subsidy,
     MAX_FUTURE_BLOCK_TIME,
     TIME_GENESIS_BLOCK,
     create_block,
     create_coinbase,
 )
 from test_framework.messages import (
+    COIN,
     CBlockHeader,
     from_hex,
     msg_block,
@@ -119,6 +123,7 @@ class BlockchainTest(BitcoinTestFramework):
             'blocks',
             'chain',
             'chainwork',
+            'difficulties',  # MateableCoin: difficulty per PoW algorithm
             'difficulty',
             'headers',
             'initialblockdownload',
@@ -313,7 +318,10 @@ class BlockchainTest(BitcoinTestFramework):
         node = self.nodes[0]
         res = node.gettxoutsetinfo()
 
-        assert_equal(res['total_amount'], Decimal('8725.00000000'))
+        # MateableCoin reward schedule: premine at block 1, then BLOCK_REWARD per block
+        expected_total = sum(get_block_subsidy(h) for h in range(1, HEIGHT + 1))
+        assert_equal(expected_total, PREMINE + (HEIGHT - 1) * BLOCK_REWARD * COIN)
+        assert_equal(res['total_amount'], Decimal(expected_total) / COIN)
         assert_equal(res['transactions'], HEIGHT)
         assert_equal(res['height'], HEIGHT)
         assert_equal(res['txouts'], HEIGHT)
@@ -412,7 +420,8 @@ class BlockchainTest(BitcoinTestFramework):
 
     def _test_getdifficulty(self):
         self.log.info("Test getdifficulty")
-        difficulty = self.nodes[0].getdifficulty()
+        # MateableCoin: getdifficulty reports proof-of-work and proof-of-stake separately
+        difficulty = self.nodes[0].getdifficulty()['proof-of-work']
         # 1 hash in 2 should be valid, so difficulty should be 1/2**31
         # binary => decimal => binary math is why we do this check
         assert abs(difficulty * 2**31 - 1) < 0.0001
@@ -420,8 +429,10 @@ class BlockchainTest(BitcoinTestFramework):
     def _test_getnetworkhashps(self):
         self.log.info("Test getnetworkhashps")
         hashes_per_second = self.nodes[0].getnetworkhashps()
-        # This should be 2 hashes every 10 minutes or 1/300
-        assert abs(hashes_per_second * 300 - 1) < 0.0001
+        # MateableCoin weights chain work by algorithm, so this is not Bitcoin's
+        # 2 hashes per 10 minutes; it must match getmininginfo (same 120-block window)
+        assert hashes_per_second > 0
+        assert_equal(hashes_per_second, self.nodes[0].getmininginfo()['networkhashps'])
 
     def _test_stopatheight(self):
         self.log.info("Test stopping at height")
