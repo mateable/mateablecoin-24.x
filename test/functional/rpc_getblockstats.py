@@ -8,6 +8,7 @@
 #
 
 from test_framework.blocktools import COINBASE_MATURITY
+from test_framework.descriptors import descsum_create
 from test_framework.test_framework import BitcoinTestFramework
 from test_framework.util import (
     assert_equal,
@@ -20,7 +21,7 @@ TESTSDIR = os.path.dirname(os.path.realpath(__file__))
 
 class GetblockstatsTest(BitcoinTestFramework):
 
-    start_height = 101
+    start_height = COINBASE_MATURITY + 1  # MateableCoin regtest: 21
     max_stat_pos = 2
 
     def add_options(self, parser):
@@ -41,8 +42,13 @@ class GetblockstatsTest(BitcoinTestFramework):
         return [self.nodes[0].getblockstats(hash_or_height=self.start_height + i) for i in range(self.max_stat_pos+1)]
 
     def generate_test_data(self, filename):
-        mocktime = 1525107225
+        # MateableCoin: start just after the regtest genesis block (2023), not 2018
+        mocktime = self.nodes[0].getblockheader(self.nodes[0].getblockhash(0))['time'] + 1
         self.nodes[0].setmocktime(mocktime)
+        # Recording needs a wallet holding the key the blocks are mined to
+        self.nodes[0].createwallet(wallet_name='gen', descriptors=True)
+        key = self.nodes[0].get_deterministic_priv_key().key
+        assert self.nodes[0].importdescriptors([{'desc': descsum_create(f'combo({key})'), 'timestamp': 0}])[0]['success']
         self.generate(self.nodes[0], COINBASE_MATURITY + 1)
 
         address = self.nodes[0].get_deterministic_priv_key().address
