@@ -166,7 +166,9 @@ CoinsResult AvailableCoins(const CWallet& wallet,
         const uint256& wtxid = entry.first;
         const CWalletTx& wtx = entry.second;
 
-        if (only_spendable && wallet.IsTxImmatureCoinBase(wtx))
+        // Coins that are still maturing (coinbase or coinstake) can never be spent
+        // yet, so they are never available, also not for listunspent or coin control.
+        if (wallet.IsTxImmatureCoinBase(wtx))
             continue;
 
         int nDepth = wallet.GetTxDepthInMainChain(wtx);
