@@ -123,7 +123,7 @@ class TestNode():
 
         self.cli = TestNodeCLI(bitcoin_cli, self.datadir)
         self.use_cli = use_cli
-        self.burn_premine = True  # MateableCoin, see _generate_burning_premine
+        self.burn_premine = False  # MateableCoin: opt in per test, see _generate_burning_premine
         self.start_perf = start_perf
 
         self.running = False
@@ -322,8 +322,9 @@ class TestNode():
         block 1 through the framework, send that one block's reward to an
         unspendable output (like the cached chain does) and mine the rest of the
         requested blocks as asked, so block counts stay what the test expects and
-        wallets only see the normal block reward. Set burn_premine = False on the
-        node to keep the premine."""
+        wallets only see the normal block reward. Off by default (tests that
+        mine exactly N coins to a wallet and spend N would be one short); a test
+        opts in with node.burn_premine = True."""
         args = list(args)
         nblocks = kwargs.get('nblocks', args[0] if args else None)
         # leave odd calls alone (tests that pass invalid arguments on purpose)

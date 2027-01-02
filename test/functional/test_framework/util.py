@@ -392,6 +392,8 @@ def write_config(config_path, *, n, chain, extra_config="", disable_autoconnect=
         f.write("rpcport=" + str(rpc_port(n)) + "\n")
         f.write("rpcdoccheck=1\n")
         f.write("fallbackfee=0.0002\n")
+        # MateableCoin wallets default to legacy addresses; Bitcoin Core (and its tests) to bech32
+        f.write("addresstype=bech32\n")
         f.write("server=1\n")
         f.write("keypool=1\n")
         f.write("discover=0\n")
