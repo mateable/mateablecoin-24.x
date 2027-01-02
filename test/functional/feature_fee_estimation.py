@@ -293,7 +293,10 @@ class EstimateFeeTest(BitcoinTestFramework):
 
         # Start node and ensure the fee_estimates.dat file was not read
         self.start_node(0)
-        assert_equal(self.nodes[0].estimatesmartfee(1)["errors"], ["Insufficient data or no feerate found"])
+        # MateableCoin: estimatesmartfee also estimates from recent blocks, so it still
+        # answers; the file-based estimator on its own (estimaterawfee) has no data.
+        assert_equal(self.nodes[0].estimaterawfee(1)["short"]["errors"], ["Insufficient data or no feerate found which meets threshold"])
+        assert "errors" not in self.nodes[0].estimatesmartfee(1)
 
 
     def test_estimate_dat_is_flushed_periodically(self):
@@ -411,8 +414,9 @@ class EstimateFeeTest(BitcoinTestFramework):
         self.connect_nodes(0, 1)
         self.connect_nodes(0, 2)
 
-        self.log.info("Testing estimates with RBF.")
-        self.sanity_check_rbf_estimates(self.confutxo + self.memutxo)
+        # MateableCoin refuses replace-by-fee (bip125-replacement-disallowed), so
+        # there are no replacements for the estimator to handle.
+        self.log.info("Skipping estimates with RBF (RBF is disabled in MateableCoin).")
 
         self.log.info("Testing that fee estimation is disabled in blocksonly.")
         self.restart_node(0, ["-blocksonly"])

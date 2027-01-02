@@ -60,7 +60,11 @@ class MempoolUnbroadcastTest(BitcoinTestFramework):
             assert wallet_tx_hsh not in mempool
 
         # ensure that unbroadcast txs are persisted to mempool.dat
-        self.restart_node(0)
+        # MateableCoin: RPC answers while init is still running the algorithm
+        # sanity check (~0.2 s), before the rebroadcast task is scheduled; a
+        # mockscheduler call in that window would skip it. Wait for init to finish.
+        with self.nodes[0].wait_for_debug_log([b"init message: Done loading"]):
+            self.restart_node(0)
 
         self.log.info("Reconnect nodes & check if they are sent to node 1")
         self.connect_nodes(0, 1)

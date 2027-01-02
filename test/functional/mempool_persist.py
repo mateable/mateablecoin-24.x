@@ -188,7 +188,10 @@ class MempoolPersistTest(BitcoinTestFramework):
 
     def test_persist_unbroadcast(self):
         node0 = self.nodes[0]
-        self.start_node(0)
+        # MateableCoin: let init finish first, so the "Done loading" wait below
+        # can't pick up this start's message instead of the restart's
+        with node0.wait_for_debug_log([b"init message: Done loading"]):
+            self.start_node(0)
 
         # clear out mempool
         self.generate(node0, 1, sync_fun=self.no_op)
@@ -200,7 +203,10 @@ class MempoolPersistTest(BitcoinTestFramework):
         self.mini_wallet.send_self_transfer(from_node=node0)
 
         # shutdown, then startup with wallet disabled
-        self.restart_node(0, extra_args=["-disablewallet"])
+        # MateableCoin: wait for init to finish (the algorithm sanity check runs after
+        # RPC goes live, before the rebroadcast task is scheduled; see mempool_unbroadcast)
+        with node0.wait_for_debug_log([b"init message: Done loading"]):
+            self.restart_node(0, extra_args=["-disablewallet"])
 
         # check that txn gets broadcast due to unbroadcast logic
         conn = node0.add_p2p_connection(P2PTxInvStore())

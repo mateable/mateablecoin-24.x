@@ -123,6 +123,7 @@ class TestNode():
 
         self.cli = TestNodeCLI(bitcoin_cli, self.datadir)
         self.use_cli = use_cli
+        self.burn_premine = False  # MateableCoin: opt in per test, see _generate_burning_premine
         self.start_perf = start_perf
 
         self.running = False
@@ -310,11 +311,36 @@ class TestNode():
 
     def generatetoaddress(self, *args, invalid_call, **kwargs):
         assert not invalid_call
-        return self.__getattr__('generatetoaddress')(*args, **kwargs)
+        return self._generate_burning_premine('generatetoaddress', args, kwargs)
 
     def generatetodescriptor(self, *args, invalid_call, **kwargs):
         assert not invalid_call
-        return self.__getattr__('generatetodescriptor')(*args, **kwargs)
+        return self._generate_burning_premine('generatetodescriptor', args, kwargs)
+
+    def _generate_burning_premine(self, method, args, kwargs):
+        """MateableCoin: block 1 pays the 100,000,000 premine. When a test mines
+        block 1 through the framework, send that one block's reward to an
+        unspendable output (like the cached chain does) and mine the rest of the
+        requested blocks as asked, so block counts stay what the test expects and
+        wallets only see the normal block reward. Off by default (tests that
+        mine exactly N coins to a wallet and spend N would be one short); a test
+        opts in with node.burn_premine = True."""
+        args = list(args)
+        nblocks = kwargs.get('nblocks', args[0] if args else None)
+        # leave odd calls alone (tests that pass invalid arguments on purpose)
+        if not self.burn_premine or type(nblocks) is not int or nblocks < 1 or self.getblockcount() != 0:
+            return self.__getattr__(method)(*args, **kwargs)
+        if kwargs:  # the RPC client can't mix named and positional arguments
+            hashes = self.__getattr__('generatetodescriptor')(num_blocks=1, descriptor='raw(6a)')
+        else:
+            hashes = self.__getattr__('generatetodescriptor')(1, 'raw(6a)')
+        if nblocks > 1:
+            if 'nblocks' in kwargs:
+                kwargs['nblocks'] = nblocks - 1
+            else:
+                args[0] = nblocks - 1
+            hashes += self.__getattr__(method)(*args, **kwargs)
+        return hashes
 
     def get_wallet_rpc(self, wallet_name):
         if self.use_cli:

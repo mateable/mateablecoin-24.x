@@ -48,7 +48,9 @@ class MempoolUpdateFromBlockTest(BitcoinTestFramework):
 
         self.priv_keys = [self.nodes[0].get_deterministic_priv_key().key]
         if not start_input_txid:
-            start_input_txid = self.nodes[0].getblock(self.nodes[0].getblockhash(1))['tx'][0]
+            # MateableCoin: the cached chain burns block 1 (the premine); block 2 is the
+            # first block paid to node 0's key
+            start_input_txid = self.nodes[0].getblock(self.nodes[0].getblockhash(2))['tx'][0]
 
         if not end_address:
             end_address = self.get_new_address()

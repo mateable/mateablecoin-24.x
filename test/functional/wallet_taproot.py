@@ -305,7 +305,11 @@ class WalletTaprootTest(BitcoinTestFramework):
             assert(rpc_online.gettransaction(res)["confirmations"] > 0)
 
         # Cleanup
-        txid = rpc_online.sendall(recipients=[self.boring.getnewaddress()])["txid"]
+        # MateableCoin: the wallet sizes taproot script-path inputs as key-path spends
+        # (same as Bitcoin 24). Bitcoin's wallet covers that here because its fee
+        # estimate has learned the 200 sat/vB of the sends above; MateableCoin wallets
+        # pay the fixed -paytxfee (1 sat/vB) instead, so pass the same 200 sat/vB.
+        txid = rpc_online.sendall(recipients=[self.boring.getnewaddress()], fee_rate=200)["txid"]
         self.generatetoaddress(self.nodes[0], 1, self.boring.getnewaddress(), sync_fun=self.no_op)
         assert(rpc_online.gettransaction(txid)["confirmations"] > 0)
         rpc_online.unloadwallet()
@@ -378,7 +382,8 @@ class WalletTaprootTest(BitcoinTestFramework):
             assert(psbt_online.gettransaction(txid)['confirmations'] > 0)
 
         # Cleanup
-        psbt = psbt_online.sendall(recipients=[self.boring.getnewaddress()], options={"psbt": True})["psbt"]
+        # MateableCoin: fixed -paytxfee instead of a learned estimate (see above)
+        psbt = psbt_online.sendall(recipients=[self.boring.getnewaddress()], fee_rate=200, options={"psbt": True})["psbt"]
         res = psbt_offline.walletprocesspsbt(psbt=psbt, finalize=False)
         rawtx = self.nodes[0].finalizepsbt(res['psbt'])['hex']
         txid = self.nodes[0].sendrawtransaction(rawtx)

@@ -90,8 +90,14 @@ class MiningTest(BitcoinTestFramework):
         assert_equal(mining_info['chain'], self.chain)
         assert 'currentblocktx' not in mining_info
         assert 'currentblockweight' not in mining_info
-        assert_equal(mining_info['difficulty'], Decimal('4.656542373906925E-10'))
-        assert_equal(mining_info['networkhashps'], Decimal('0.003333333333333334'))
+        # MateableCoin: difficulty is reported for PoW and PoS separately, plus per PoW algorithm
+        assert_equal(mining_info['pow_algo'], 'scrypt')
+        assert_equal(mining_info['difficulty']['proof-of-work'], Decimal('4.656542373906925E-10'))
+        assert_equal(mining_info['difficulties']['scrypt'], Decimal('4.656542373906925E-10'))
+        # MateableCoin weights chain work by algorithm, so the value differs from Bitcoin's;
+        # every block here is scrypt, so the total equals the scrypt hash rate
+        assert mining_info['networkhashps'] > 0
+        assert_equal(mining_info['networkhashps'], mining_info['networkhashesps']['scrypt'])
         assert_equal(mining_info['pooledtx'], 0)
 
         self.log.info("getblocktemplate: Test default witness commitment")

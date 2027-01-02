@@ -116,7 +116,7 @@ class RPCPackagesTest(BitcoinTestFramework):
         assert_equal(testres_bad_sig, self.independent_txns_testres + [{
             "txid": tx_bad_sig.rehash(),
             "wtxid": tx_bad_sig.getwtxid(), "allowed": False,
-            "reject-reason": "mandatory-script-verify-flag-failed (Operation not valid with the current stack size)"
+            "reject-reason": "non-mandatory-script-verify-flag (Operation not valid with the current stack size)"
         }])
 
         self.log.info("Check testmempoolaccept reports txns in packages that exceed max feerate")
@@ -239,8 +239,9 @@ class RPCPackagesTest(BitcoinTestFramework):
         node = self.nodes[0]
         prevtx = self.coins.pop()
         inputs = [{"txid": prevtx["txid"], "vout": 0}]
-        output1 = {node.get_deterministic_priv_key().address: 50 - 0.00125}
-        output2 = {ADDRESS_BCRT1_P2WSH_OP_TRUE: 50 - 0.00125}
+        # MateableCoin: spend the coin's real amount (Bitcoin: 50)
+        output1 = {node.get_deterministic_priv_key().address: prevtx["amount"] - Decimal("0.00125")}
+        output2 = {ADDRESS_BCRT1_P2WSH_OP_TRUE: prevtx["amount"] - Decimal("0.00125")}
 
         # tx1 and tx2 share the same inputs
         rawtx1 = node.createrawtransaction(inputs, output1)
@@ -275,7 +276,7 @@ class RPCPackagesTest(BitcoinTestFramework):
         coin = self.coins.pop()
         inputs = [{"txid": coin["txid"], "vout": 0, "sequence": MAX_BIP125_RBF_SEQUENCE}]
         fee = Decimal('0.00125000')
-        output = {node.get_deterministic_priv_key().address: 50 - fee}
+        output = {node.get_deterministic_priv_key().address: coin["amount"] - fee}  # MateableCoin: coin's real amount
         raw_replaceable_tx = node.createrawtransaction(inputs, output)
         signed_replaceable_tx = node.signrawtransactionwithkey(hexstring=raw_replaceable_tx, privkeys=self.privkeys)
         testres_replaceable = node.testmempoolaccept([signed_replaceable_tx["hex"]])
@@ -301,8 +302,10 @@ class RPCPackagesTest(BitcoinTestFramework):
         self.log.info("Test that packages cannot conflict with mempool transactions, even if a valid BIP125 RBF")
         node.sendrawtransaction(signed_replaceable_tx["hex"])
         testres_rbf_single = node.testmempoolaccept([signed_replacement_tx["hex"]])
-        # This transaction is a valid BIP125 replace-by-fee
-        assert testres_rbf_single[0]["allowed"]
+        # Bitcoin: this transaction is a valid BIP125 replace-by-fee. MateableCoin
+        # refuses replace-by-fee, so it is rejected on its own too.
+        assert not testres_rbf_single[0]["allowed"]
+        assert_equal(testres_rbf_single[0]["reject-reason"], "bip125-replacement-disallowed")
         testres_rbf_package = self.independent_txns_testres_blank + [{
             "txid": replacement_tx.rehash(), "wtxid": replacement_tx.getwtxid(), "allowed": False,
             "reject-reason": "bip125-replacement-disallowed"

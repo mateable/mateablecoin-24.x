@@ -751,6 +751,7 @@ RPCHelpMan gettransaction()
                         {RPCResult::Type::STR_AMOUNT, "fee", /*optional=*/true, "The amount of the fee in " + CURRENCY_UNIT + ". This is negative and only available for the\n"
                                      "'send' category of transactions."},
                         {RPCResult::Type::STR_AMOUNT, "reward", /*optional=*/true, "The staking reward amount in " + CURRENCY_UNIT + ". Only available for 'stake' category."},
+                        {RPCResult::Type::STR, "category", /*optional=*/true, "\"stake\" for a staking (coinstake) transaction; not present otherwise."},
                     },
                     TransactionDescriptionString()),
                     {

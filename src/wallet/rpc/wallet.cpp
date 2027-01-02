@@ -147,8 +147,8 @@ static RPCHelpMan getwalletinfo()
                         }, /*skip_type_check=*/true},
                         {RPCResult::Type::BOOL, "descriptors", "whether this wallet uses descriptors for scriptPubKey management"},
                         {RPCResult::Type::BOOL, "external_signer", "whether this wallet is configured to use an external signer such as a hardware wallet"},
-                        {RPCResult::Type::STR_AMOUNT, "current_price", "Current market price"},
-                        {RPCResult::Type::STR, "announcement", "wallet announcement"},
+                        {RPCResult::Type::STR, "current_price", "Current market price, as text from the price feed (exchange name and price)"},
+                        {RPCResult::Type::STR, "announcement", /*optional=*/true, "wallet announcement (only present when there is one)"},
                     }},
                 },
                 RPCExamples{

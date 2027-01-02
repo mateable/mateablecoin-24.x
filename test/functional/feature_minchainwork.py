@@ -21,9 +21,6 @@ from test_framework.p2p import P2PInterface, msg_getheaders
 from test_framework.test_framework import BitcoinTestFramework
 from test_framework.util import assert_equal
 
-# 2 hashes required per regtest block (with no difficulty adjustment)
-REGTEST_WORK_PER_BLOCK = 2
-
 class MinimumChainWorkTest(BitcoinTestFramework):
     def set_test_params(self):
         self.setup_clean_chain = True
@@ -45,15 +42,37 @@ class MinimumChainWorkTest(BitcoinTestFramework):
         # Set clock of node2 2 days ahead, to keep it in IBD during this test.
         self.nodes[2].setmocktime(int(time.time()) + 48*60*60)
 
+    def set_min_work_for_blocks(self, num_blocks):
+        """MateableCoin: regtest work per block is not Bitcoin's constant 2 (it is
+        weighted by algorithm and varies with the ancestors), so measure it. Mine
+        num_blocks + 1 blocks on node0 alone, roll them back, and restart nodes 1 and
+        2 with a minimum chain work that num_blocks blocks don't reach and
+        num_blocks + 1 blocks do."""
+        self.disconnect_nodes(1, 0)
+        self.disconnect_nodes(2, 1)
+        hashes = self.generate(self.nodes[0], num_blocks + 1, sync_fun=self.no_op)
+        work_below = int(self.nodes[0].getblockheader(hashes[-2])['chainwork'], 16)
+        work_above = int(self.nodes[0].getblockheader(hashes[-1])['chainwork'], 16)
+        assert work_below < work_above
+        self.nodes[0].invalidateblock(hashes[0])  # back to genesis
+        assert_equal(self.nodes[0].getblockcount(), 0)
+        min_work = work_below + 1
+        self.node_min_work = [0, min_work, min_work]
+        for i in (1, 2):
+            self.restart_node(i, extra_args=[f"-minimumchainwork={min_work:#x}"])
+        for i in range(self.num_nodes - 1):
+            self.connect_nodes(i + 1, i)
+        self.nodes[2].setmocktime(int(time.time()) + 48*60*60)
+
     def run_test(self):
         # Start building a chain on node0.  node2 shouldn't be able to sync until node1's
         # minchainwork is exceeded
-        starting_chain_work = REGTEST_WORK_PER_BLOCK # Genesis block's work
-        self.log.info(f"Testing relay across node 1 (minChainWork = {self.node_min_work[1]})")
+        num_blocks_to_generate = 49  # as in Bitcoin: 2 + 49 * 2 = 100 < 101
+        self.set_min_work_for_blocks(num_blocks_to_generate)
+        self.log.info(f"Testing relay across node 1 (minChainWork = {self.node_min_work[1]:#x})")
 
         starting_blockcount = self.nodes[2].getblockcount()
 
-        num_blocks_to_generate = int((self.node_min_work[1] - starting_chain_work) / REGTEST_WORK_PER_BLOCK)
         self.log.info(f"Generating {num_blocks_to_generate} blocks on node0")
         hashes = self.generate(self.nodes[0], num_blocks_to_generate, sync_fun=self.no_op)
 

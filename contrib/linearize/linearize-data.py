@@ -54,6 +54,28 @@ def mkblockmap(blkindex):
 
 # This gets the first block file ID that exists from the input block
 # file directory.
+def read_xor_key(blocks_path):
+    # MateableCoin 24.1.2 backported -blocksxor (upstream v28): blk*.dat files are
+    # XOR-obfuscated with the key in blocks/xor.dat (see upstream bitcoin#30669).
+    NUM_XOR_BYTES = 8  # From InitBlocksXorKey's key size
+    try:
+        xor_filename = os.path.join(blocks_path, "xor.dat")
+        with open(xor_filename, "rb") as xor_f:
+            return xor_f.read(NUM_XOR_BYTES)
+    # support also blocksdirs created with earlier versions, where no xor key exists
+    except FileNotFoundError:
+        return bytes([0] * NUM_XOR_BYTES)
+
+
+def read_xored(f, size, xor_key):
+    '''Read size bytes from f, undoing the block file XOR obfuscation.'''
+    offset = f.tell()
+    data = bytearray(f.read(size))
+    for i in range(len(data)):
+        data[i] ^= xor_key[(i + offset) % len(xor_key)]
+    return bytes(data)
+
+
 def getFirstBlockFileId(block_dir_path):
     # First, this sets up a pattern to search for block files, for
     # example 'blkNNNNN.dat'.
@@ -82,6 +104,7 @@ BlockExtent = namedtuple('BlockExtent', ['fn', 'offset', 'inhdr', 'blkhdr', 'siz
 class BlockDataCopier:
     def __init__(self, settings, blkindex, blkmap):
         self.settings = settings
+        self.xor_key = read_xor_key(self.settings['input'])
         self.blkindex = blkindex
         self.blkmap = blkmap
 
@@ -165,7 +188,7 @@ class BlockDataCopier:
         '''Fetch block contents from disk given extents'''
         with open(self.inFileName(extent.fn), "rb") as f:
             f.seek(extent.offset)
-            return f.read(extent.size)
+            return read_xored(f, extent.size, self.xor_key)
 
     def copyOneBlock(self):
         '''Find the next block to be written in the input, and copy it to the output.'''
@@ -190,7 +213,7 @@ class BlockDataCopier:
                     print("Premature end of block data")
                     return
 
-            inhdr = self.inF.read(8)
+            inhdr = read_xored(self.inF, 8, self.xor_key)
             if (not inhdr or (inhdr[0] == "\0")):
                 self.inF.close()
                 self.inF = None
@@ -207,7 +230,7 @@ class BlockDataCopier:
             inLenLE = inhdr[4:]
             su = struct.unpack("<I", inLenLE)
             inLen = su[0] - 80 # length without header
-            blk_hdr = self.inF.read(80)
+            blk_hdr = read_xored(self.inF, 80, self.xor_key)
             inExtent = BlockExtent(self.inFn, self.inF.tell(), inhdr, blk_hdr, inLen)
 
             self.hash_str = calc_hash_str(blk_hdr)
@@ -224,7 +247,7 @@ class BlockDataCopier:
 
             if self.blkCountOut == blkHeight:
                 # If in-order block, just copy
-                rawblock = self.inF.read(inLen)
+                rawblock = read_xored(self.inF, inLen, self.xor_key)
                 self.writeBlock(inhdr, blk_hdr, rawblock)
 
                 # See if we can catch up to prior out-of-order blocks
@@ -237,7 +260,7 @@ class BlockDataCopier:
                     # If there is space in the cache, read the data
                     # Reading the data in file sequence instead of seeking and fetching it later is preferred,
                     # but we don't want to fill up memory
-                    self.outOfOrderData[blkHeight] = self.inF.read(inLen)
+                    self.outOfOrderData[blkHeight] = read_xored(self.inF, inLen, self.xor_key)
                     self.outOfOrderSize += inLen
                 else: # If no space in cache, seek forward
                     self.inF.seek(inLen, os.SEEK_CUR)

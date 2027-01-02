@@ -216,7 +216,9 @@ class SignRawTransactionWithWalletTest(BitcoinTestFramework):
         assert self.nodes[0].getdeploymentinfo()['deployments']['bip65']['active']
 
         # Create a P2WSH script with CLTV
-        script = CScript([100, OP_CHECKLOCKTIMEVERIFY, OP_DROP])
+        # MateableCoin: lock height must be below the chain tip (Bitcoin: 100, which is
+        # below its >100-block chain; with 20-block maturity this chain is shorter)
+        script = CScript([COINBASE_MATURITY, OP_CHECKLOCKTIMEVERIFY, OP_DROP])
         address = script_to_p2wsh(script)
 
         # Fund that address and make the spend

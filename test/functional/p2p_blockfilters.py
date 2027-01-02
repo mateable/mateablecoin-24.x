@@ -215,19 +215,10 @@ class CompactFiltersTest(BitcoinTestFramework):
             peer_1.wait_for_disconnect()
 
         self.log.info("Check that invalid requests result in disconnection.")
+        # MateableCoin allows 10000 filters / 20000 filter headers per request
+        # (Bitcoin: 1000 / 2000), so this 2000-block chain can't ask for too many;
+        # those two requests are left out (they would need over 20000 blocks).
         requests = [
-            # Requesting too many filters results in disconnection.
-            msg_getcfilters(
-                filter_type=FILTER_TYPE_BASIC,
-                start_height=0,
-                stop_hash=int(main_block_hash, 16),
-            ),
-            # Requesting too many filter headers results in disconnection.
-            msg_getcfheaders(
-                filter_type=FILTER_TYPE_BASIC,
-                start_height=0,
-                stop_hash=int(tip_hash, 16),
-            ),
             # Requesting unknown filter type results in disconnection.
             msg_getcfcheckpt(
                 filter_type=255,

@@ -41,16 +41,23 @@ class TxnMallTest(BitcoinTestFramework):
         tx = self.nodes[0].signrawtransactionwithwallet(tx['hex'])
         return self.nodes[0].sendrawtransaction(tx['hex'])
 
+    def matured_rewards(self, n):
+        """MateableCoin: total of node n's matured mining rewards. The cached chain
+        gives each node a different number of blocks and, with 20-block maturity,
+        a newly mined block matures a reward of whichever cached address mined
+        20 blocks back, so count it instead of assuming Bitcoin's +50."""
+        return sum(t["amount"] for t in self.nodes[n].listtransactions("*", 100000) if t["category"] == "generate")
+
     def run_test(self):
         if self.options.segwit:
             output_type = "p2sh-segwit"
         else:
             output_type = "legacy"
 
-        # All nodes should start with 1,250 BTC:
-        starting_balance = 1250
-        for i in range(3):
-            assert_equal(self.nodes[i].getbalance(), starting_balance)
+        # MateableCoin: node 0's starting balance (nodes differ on the cached chain)
+        starting_balance = self.nodes[0].getbalance()
+        matured_start = self.matured_rewards(0)
+        assert_equal(starting_balance, matured_start)
 
         self.nodes[0].settxfee(.001)
 
@@ -98,11 +105,11 @@ class TxnMallTest(BitcoinTestFramework):
         tx1 = self.nodes[0].gettransaction(txid1)
         tx2 = self.nodes[0].gettransaction(txid2)
 
-        # Node0's balance should be starting balance, plus 50BTC for another
-        # matured block, minus tx1 and tx2 amounts, and minus transaction fees:
+        # Node0's balance should be starting balance, plus any reward that
+        # matured, minus tx1 and tx2 amounts, and minus transaction fees:
         expected = starting_balance + node0_tx1["fee"] + node0_tx2["fee"]
-        if self.options.mine_block:
-            expected += 50
+        matured_1 = self.matured_rewards(0) - matured_start
+        expected += matured_1
         expected += tx1["amount"] + tx1["fee"]
         expected += tx2["amount"] + tx2["fee"]
         assert_equal(self.nodes[0].getbalance(), expected)
@@ -140,11 +147,9 @@ class TxnMallTest(BitcoinTestFramework):
         assert_equal(tx1_clone["confirmations"], 2)
         assert_equal(tx2["confirmations"], 1)
 
-        # Check node0's total balance; should be same as before the clone, + 100 BTC for 2 matured,
-        # less possible orphaned matured subsidy
-        expected += 100
-        if (self.options.mine_block):
-            expected -= 50
+        # Check node0's total balance; should be same as before the clone, plus
+        # rewards that matured since (Bitcoin: 2 matured, less a possibly orphaned one)
+        expected += self.matured_rewards(0) - matured_start - matured_1
         assert_equal(self.nodes[0].getbalance(), expected)
 
 

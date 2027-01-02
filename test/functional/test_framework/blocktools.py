@@ -137,6 +137,9 @@ SUBSIDY_SCHEDULE = [
     (7599999, 3 * COIN),
 ]
 PREMINE = 100000000 * COIN
+# Reward of every regtest block after the premine, up to height 199,999 (all the
+# blocks a functional test normally makes). Use this where Bitcoin tests use 50.
+BLOCK_REWARD = 214
 
 
 def get_block_subsidy(height):
@@ -258,3 +261,13 @@ class TestFrameworkBlockTools(unittest.TestCase):
         height = 20
         coinbase_tx = create_coinbase(height=height)
         assert_equal(CScriptNum.decode(coinbase_tx.vin[0].scriptSig), height)
+
+
+def burn_premine(test_framework, node, sync_fun=None):
+    """MateableCoin: mine block 1 (the 100,000,000 premine) to an unspendable
+    OP_RETURN output, so wallets in a test that starts from an empty chain
+    (setup_clean_chain) only see the normal BLOCK_REWARD per block."""
+    assert_equal(node.getblockcount(), 0)
+    # Default: no sync (some nodes may not be running yet); the block reaches the
+    # other nodes with the test's next sync.
+    test_framework.generatetodescriptor(node, 1, "raw(6a)", sync_fun=sync_fun or test_framework.no_op)

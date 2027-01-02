@@ -4,6 +4,8 @@
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
 #include <core_io.h>
+#include <node/blockfees.h>
+#include <node/context.h>
 #include <policy/feerate.h>
 #include <policy/fees.h>
 #include <rpc/protocol.h>
@@ -12,6 +14,7 @@
 #include <rpc/server_util.h>
 #include <rpc/util.h>
 #include <txmempool.h>
+#include <validation.h>
 #include <univalue.h>
 #include <util/fees.h>
 
@@ -55,7 +58,9 @@ static RPCHelpMan estimatesmartfee()
                 "The request target will be clamped between 2 and the highest target\n"
                 "fee estimation is able to return based on how long it has been running.\n"
                 "An error is returned if not enough transactions and blocks\n"
-                "have been observed to make an estimate for any number of blocks."},
+                "have been observed to make an estimate for any number of blocks.\n"
+                "MateableCoin also estimates from the last 100 blocks and the mempool,\n"
+                "so an estimate is available as soon as the node has blocks."},
         }},
         RPCExamples{
             HelpExampleCli("estimatesmartfee", "6") +
@@ -84,7 +89,9 @@ static RPCHelpMan estimatesmartfee()
             UniValue result(UniValue::VOBJ);
             UniValue errors(UniValue::VARR);
             FeeCalculation feeCalc;
-            CFeeRate feeRate{fee_estimator.estimateSmartFee(conf_target, &feeCalc, conservative)};
+            // MateableCoin: combined with the estimate from recent blocks (node/blockfees.h)
+            ChainstateManager* chainman{node.chainman.get()};
+            CFeeRate feeRate{node::EstimateSmartFeeWithBlocks(&fee_estimator, chainman, &mempool, conf_target, &feeCalc, conservative)};
             if (feeRate != CFeeRate(0)) {
                 CFeeRate min_mempool_feerate{mempool.GetMinFee()};
                 CFeeRate min_relay_feerate{mempool.m_min_relay_feerate};

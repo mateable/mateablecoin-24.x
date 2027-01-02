@@ -24,6 +24,9 @@ class MempoolPackageLimitsTest(BitcoinTestFramework):
 
     def run_test(self):
         self.wallet = MiniWallet(self.nodes[0])
+        # MateableCoin: keep the 100,000,000 premine out of MiniWallet; as its
+        # largest coin it would make both test chains start from the same coin
+        self.nodes[0].burn_premine = True
         # Add enough mature utxos to the wallet so that all txs spend confirmed coins.
         self.generate(self.wallet, 35)
         self.generate(self.nodes[0], COINBASE_MATURITY)

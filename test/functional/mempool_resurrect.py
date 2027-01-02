@@ -20,6 +20,9 @@ class MempoolCoinbaseTest(BitcoinTestFramework):
         wallet = MiniWallet(node)
 
         # Add enough mature utxos to the wallet so that all txs spend confirmed coins
+        # MateableCoin: block 1 pays the 100,000,000 premine; send it nowhere so the
+        # wallet's three coinbases are equal 214 rewards, as in Bitcoin
+        self.generatetodescriptor(node, 1, "raw(6a)")
         self.generate(wallet, 3)
         self.generate(node, COINBASE_MATURITY)
 

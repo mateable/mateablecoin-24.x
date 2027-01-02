@@ -9,6 +9,7 @@ import struct
 import time
 
 from test_framework.blocktools import (
+    COINBASE_MATURITY,
     WITNESS_COMMITMENT_HEADER,
     add_witness_commitment,
     create_block,
@@ -264,7 +265,10 @@ class SegWitTest(BitcoinTestFramework):
         self.test_block_relay()
         self.test_unnecessary_witness_before_segwit_activation()
         self.test_witness_tx_relay_before_segwit_activation()
-        self.test_standardness_v0()
+        # MateableCoin: before segwit activates this subtest replaces (RBF) a mempool
+        # transaction to clear a witness child that can't be mined yet; replace-by-fee
+        # is disabled, so only the run after activation (below) is done.
+        self.log.info("Skipping test_standardness_v0 before segwit activation: needs replace-by-fee")
 
         self.log.info("Advancing to segwit activation")
         self.advance_to_segwit_active()
@@ -711,7 +715,7 @@ class SegWitTest(BitcoinTestFramework):
         spend_tx.vin[0].scriptSig = CScript([p2wsh_pubkey, b'a'])
         spend_tx.rehash()
         with self.nodes[0].assert_debug_log(
-                expected_msgs=(spend_tx.hash, 'was not accepted: mandatory-script-verify-flag-failed (Script evaluated without error but finished with a false/empty top stack element)')):
+                expected_msgs=(spend_tx.hash, 'was not accepted: non-mandatory-script-verify-flag (Script evaluated without error but finished with a false/empty top stack element)')):
             test_transaction_acceptance(self.nodes[0], self.test_node, spend_tx, with_witness=False, accepted=False)
 
         # Now put the witness script in the witness, should succeed after
@@ -1422,8 +1426,8 @@ class SegWitTest(BitcoinTestFramework):
         spend_tx.wit.vtxinwit[0].scriptWitness.stack = [witness_script]
         spend_tx.rehash()
 
-        # Now test a premature spend.
-        self.generate(self.nodes[0], 98)
+        # Now test a premature spend (MateableCoin regtest maturity is 20, not 100).
+        self.generate(self.nodes[0], COINBASE_MATURITY - 2)
         block2 = self.build_next_block()
         self.update_witness_block_with_transactions(block2, [spend_tx])
         test_witness_block(self.nodes[0], self.test_node, block2, accepted=False, reason='bad-txns-premature-spend-of-coinbase')

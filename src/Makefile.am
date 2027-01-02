@@ -197,6 +197,7 @@ BITCOIN_CORE_H = \
   netmessagemaker.h \
   node/blockstorage.h \
   node/caches.h \
+  node/blockfees.h \
   node/chainstate.h \
   node/coin.h \
   node/connection_types.h \
@@ -395,6 +396,7 @@ libmateable_node_a_SOURCES = \
   node/context.cpp \
   node/eviction.cpp \
   node/interface_ui.cpp \
+  node/blockfees.cpp \
   node/interfaces.cpp \
   node/mempool_args.cpp \
   node/mempool_persist_args.cpp \

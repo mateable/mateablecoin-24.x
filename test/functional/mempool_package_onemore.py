@@ -61,9 +61,9 @@ class MempoolPackagesTest(BitcoinTestFramework):
         # and the second chain should work just fine
         self.chain_tx([second_chain])
 
-        # Make sure we can RBF the chain which used our carve-out rule
-        replacable_tx.vout[0].nValue -= 1000000
-        self.nodes[0].sendrawtransaction(replacable_tx.serialize().hex())
+        # Bitcoin then replaces (RBF) the transaction that used the carve-out rule;
+        # MateableCoin refuses replace-by-fee, so that step is left out
+        assert replacable_tx.rehash() in self.nodes[0].getrawmempool()
 
         # Finally, check that we added two transactions
         assert_equal(len(self.nodes[0].getrawmempool()), DEFAULT_ANCESTOR_LIMIT + 3)

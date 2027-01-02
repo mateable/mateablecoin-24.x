@@ -4,6 +4,7 @@
 # file COPYING or http://www.opensource.org/licenses/mit-license.php.
 """Test orphaned block rewards in the wallet."""
 
+from test_framework.blocktools import BLOCK_REWARD
 from test_framework.test_framework import BitcoinTestFramework
 from test_framework.util import assert_equal
 
@@ -30,8 +31,9 @@ class OrphanedBlockRewardTest(BitcoinTestFramework):
         # Let the block reward mature and send coins including both
         # the existing balance and the block reward.
         self.generate(self.nodes[0], 150)
-        assert_equal(self.nodes[1].getbalance(), 10 + 25)
-        txid = self.nodes[1].sendtoaddress(self.nodes[0].getnewaddress(), 30)
+        assert_equal(self.nodes[1].getbalance(), 10 + BLOCK_REWARD)
+        # spend more than the block reward alone, so both coins are used
+        txid = self.nodes[1].sendtoaddress(self.nodes[0].getnewaddress(), BLOCK_REWARD + 5)
 
         # Orphan the block reward and make sure that the original coins
         # from the wallet can still be spent.
