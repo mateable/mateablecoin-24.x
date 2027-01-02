@@ -8,7 +8,7 @@ import itertools
 import json
 import os
 
-from test_framework.blocktools import COINBASE_MATURITY
+from test_framework.blocktools import COIN, COINBASE_MATURITY, get_block_subsidy
 from test_framework.authproxy import JSONRPCException
 from test_framework.descriptors import descsum_create, drop_origins
 from test_framework.key import ECPubKey, ECKey
@@ -142,7 +142,8 @@ class RpcCreateMultiSigTest(BitcoinTestFramework):
 
         height = node0.getblockchaininfo()["blocks"]
         assert 150 < height < 350
-        total = 149 * 50 + (height - 149 - 100) * 25
+        # MateableCoin: every matured block's reward (block 1 = premine, then 214)
+        total = sum(get_block_subsidy(h) for h in range(1, height - COINBASE_MATURITY + 1)) / COIN
         assert bal1 == 0
         assert bal2 == self.moved
         assert_equal(bal0 + bal1 + bal2 + balw, total)
