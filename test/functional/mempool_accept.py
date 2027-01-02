@@ -10,6 +10,7 @@ import math
 
 from test_framework.test_framework import BitcoinTestFramework
 from test_framework.key import ECKey
+from test_framework.blocktools import BLOCK_REWARD
 from test_framework.messages import (
     MAX_BIP125_RBF_SEQUENCE,
     COIN,
@@ -105,7 +106,7 @@ class MempoolAcceptanceTest(BitcoinTestFramework):
         tx.vout[0].nValue = int(output_amount * COIN)
         raw_tx_final = tx.serialize().hex()
         tx = tx_from_hex(raw_tx_final)
-        fee_expected = Decimal('50.0') - output_amount
+        fee_expected = Decimal(BLOCK_REWARD) - output_amount  # MateableCoin: spends a 214 coinbase
         self.check_mempool_result(
             result_expected=[{'txid': tx.rehash(), 'allowed': True, 'vsize': tx.get_vsize(), 'fees': {'base': fee_expected}}],
             rawtxs=[tx.serialize().hex()],
@@ -122,25 +123,23 @@ class MempoolAcceptanceTest(BitcoinTestFramework):
             rawtxs=[raw_tx_0],
         )
 
-        self.log.info('A transaction that replaces a mempool transaction')
+        # MateableCoin refuses replace-by-fee: any transaction that conflicts with one
+        # in the mempool is rejected with bip125-replacement-disallowed, so the
+        # original raw_tx_0 stays in the mempool for the rest of the test.
+        self.log.info('A transaction that replaces a mempool transaction (refused: no RBF)')
         tx = tx_from_hex(raw_tx_0)
         tx.vout[0].nValue -= int(fee * COIN)  # Double the fee
         tx.vin[0].nSequence = MAX_BIP125_RBF_SEQUENCE + 1  # Now, opt out of RBF
-        raw_tx_0 = tx.serialize().hex()
-        txid_0 = tx.rehash()
         self.check_mempool_result(
-            result_expected=[{'txid': txid_0, 'allowed': True, 'vsize': tx.get_vsize(), 'fees': {'base': (2 * fee)}}],
-            rawtxs=[raw_tx_0],
+            result_expected=[{'txid': tx.rehash(), 'allowed': False, 'reject-reason': 'bip125-replacement-disallowed'}],
+            rawtxs=[tx.serialize().hex()],
         )
 
         self.log.info('A transaction that conflicts with an unconfirmed tx')
-        # Send the transaction that replaces the mempool transaction and opts out of replaceability
-        node.sendrawtransaction(hexstring=tx.serialize().hex(), maxfeerate=0)
-        # take original raw_tx_0
         tx = tx_from_hex(raw_tx_0)
         tx.vout[0].nValue -= int(4 * fee * COIN)  # Set more fee
         self.check_mempool_result(
-            result_expected=[{'txid': tx.rehash(), 'allowed': False, 'reject-reason': 'txn-mempool-conflict'}],
+            result_expected=[{'txid': tx.rehash(), 'allowed': False, 'reject-reason': 'bip125-replacement-disallowed'}],
             rawtxs=[tx.serialize().hex()],
             maxfeerate=0,
         )
