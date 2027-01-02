@@ -3,6 +3,7 @@
 # Distributed under the MIT software license, see the accompanying
 # file COPYING or http://www.opensource.org/licenses/mit-license.php.
 """Test the -alertnotify, -blocknotify and -walletnotify options."""
+from decimal import Decimal
 import os
 
 from test_framework.address import ADDRESS_BCRT1_UNSPENDABLE
@@ -113,49 +114,54 @@ class NotificationsTest(BitcoinTestFramework):
             self.nodes[0].rescanblockchain()
             self.generatetoaddress(self.nodes[0], 100, ADDRESS_BCRT1_UNSPENDABLE)
 
+            # MateableCoin: replace-by-fee is disabled, so there is no bumpfee. The
+            # confirmation check uses tx1 itself, and the conflict is a second spend
+            # of tx2's inputs mined directly with generateblock (not via the mempool).
+
             # Generate transaction on node 0, sync mempools, and check for
             # notification on node 1.
-            tx1 = self.nodes[0].sendtoaddress(address=ADDRESS_BCRT1_UNSPENDABLE, amount=1, replaceable=True)
+            tx1 = self.nodes[0].sendtoaddress(address=ADDRESS_BCRT1_UNSPENDABLE, amount=1)
             assert_equal(tx1 in self.nodes[0].getrawmempool(), True)
             self.sync_mempools()
             self.expect_wallet_notify([(tx1, -1, UNCONFIRMED_HASH_STRING)])
 
-            # Generate bump transaction, sync mempools, and check for bump1
-            # notification. In the future, per
-            # https://github.com/bitcoin/bitcoin/pull/9371, it might be better
-            # to have notifications for both tx1 and bump1.
-            bump1 = self.nodes[0].bumpfee(tx1)["txid"]
-            assert_equal(bump1 in self.nodes[0].getrawmempool(), True)
-            self.sync_mempools()
-            self.expect_wallet_notify([(bump1, -1, UNCONFIRMED_HASH_STRING)])
-
-            # Add bump1 transaction to new block, checking for a notification
-            # and the correct number of confirmations.
+            # Add tx1 to a new block, checking for a notification and the correct
+            # number of confirmations.
             blockhash1 = self.generatetoaddress(self.nodes[0], 1, ADDRESS_BCRT1_UNSPENDABLE)[0]
             blockheight1 = self.nodes[0].getblockcount()
             self.sync_blocks()
-            self.expect_wallet_notify([(bump1, blockheight1, blockhash1)])
-            assert_equal(self.nodes[1].gettransaction(bump1)["confirmations"], 1)
+            self.expect_wallet_notify([(tx1, blockheight1, blockhash1)])
+            assert_equal(self.nodes[1].gettransaction(tx1)["confirmations"], 1)
 
-            # Generate a second transaction to be bumped.
-            tx2 = self.nodes[0].sendtoaddress(address=ADDRESS_BCRT1_UNSPENDABLE, amount=1, replaceable=True)
+            # Generate a second transaction to be conflicted.
+            tx2 = self.nodes[0].sendtoaddress(address=ADDRESS_BCRT1_UNSPENDABLE, amount=1)
             assert_equal(tx2 in self.nodes[0].getrawmempool(), True)
             self.sync_mempools()
             self.expect_wallet_notify([(tx2, -1, UNCONFIRMED_HASH_STRING)])
 
-            # Bump tx2 as bump2 and generate a block on node 0 while
-            # disconnected, then reconnect and check for notifications on node 1
-            # about newly confirmed bump2 and newly conflicted tx2.
+            # Mine a conflicting spend of tx2's inputs on node 0 while disconnected,
+            # then reconnect and check for notifications on node 1 about the newly
+            # confirmed conflict and the newly conflicted tx2.
             self.disconnect_nodes(0, 1)
-            bump2 = self.nodes[0].bumpfee(tx2)["txid"]
-            blockhash2 = self.generatetoaddress(self.nodes[0], 1, ADDRESS_BCRT1_UNSPENDABLE, sync_fun=self.no_op)[0]
+            tx2_info = self.nodes[0].gettransaction(tx2)
+            tx2_decoded = self.nodes[0].decoderawtransaction(tx2_info["hex"])
+            total_in = sum(o["value"] for o in tx2_decoded["vout"]) - tx2_info["fee"]
+            raw_conflict = self.nodes[0].createrawtransaction(
+                inputs=[{"txid": i["txid"], "vout": i["vout"]} for i in tx2_decoded["vin"]],
+                outputs={ADDRESS_BCRT1_UNSPENDABLE: total_in - Decimal("0.001")},
+            )
+            signed_conflict = self.nodes[0].signrawtransactionwithwallet(raw_conflict)
+            assert signed_conflict["complete"]
+            conflict = self.nodes[0].decoderawtransaction(signed_conflict["hex"])["txid"]
+            blockhash2 = self.generateblock(self.nodes[0], ADDRESS_BCRT1_UNSPENDABLE, [signed_conflict["hex"]], sync_fun=self.no_op)["hash"]
             blockheight2 = self.nodes[0].getblockcount()
-            assert_equal(self.nodes[0].gettransaction(bump2)["confirmations"], 1)
+            assert_equal(self.nodes[0].gettransaction(conflict)["confirmations"], 1)
             assert_equal(tx2 in self.nodes[1].getrawmempool(), True)
             self.connect_nodes(0, 1)
             self.sync_blocks()
-            self.expect_wallet_notify([(bump2, blockheight2, blockhash2), (tx2, -1, UNCONFIRMED_HASH_STRING)])
-            assert_equal(self.nodes[1].gettransaction(bump2)["confirmations"], 1)
+            self.expect_wallet_notify([(conflict, blockheight2, blockhash2), (tx2, -1, UNCONFIRMED_HASH_STRING)])
+            assert_equal(self.nodes[1].gettransaction(conflict)["confirmations"], 1)
+            assert self.nodes[1].gettransaction(tx2)["confirmations"] < 0
 
         # TODO: add test for `-alertnotify` large fork notifications
 
