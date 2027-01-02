@@ -64,6 +64,7 @@ enum class FeeReason {
     PAYTXFEE,
     FALLBACK,
     REQUIRED,
+    RECENT_BLOCKS, //!< MateableCoin: estimated from recent blocks and the mempool (node/blockfees.h)
 };
 
 /* Used to return detailed information about a feerate bucket */

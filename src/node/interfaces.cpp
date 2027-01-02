@@ -20,6 +20,7 @@
 #include <netbase.h>
 #include <node/blockstorage.h>
 #include <kernel/chain.h>
+#include <node/blockfees.h>
 #include <node/coin.h>
 #include <node/context.h>
 #include <node/transaction.h>
@@ -681,8 +682,10 @@ public:
     }
     CFeeRate estimateSmartFee(int num_blocks, bool conservative, FeeCalculation* calc) override
     {
-        if (!m_node.fee_estimator) return {};
-        return m_node.fee_estimator->estimateSmartFee(num_blocks, calc, conservative);
+        // MateableCoin: also estimate from recent blocks, so wallets get a real
+        // estimate right away instead of the fallback fee (node/blockfees.h).
+        return node::EstimateSmartFeeWithBlocks(m_node.fee_estimator.get(), m_node.chainman.get(),
+                                                m_node.mempool.get(), num_blocks, calc, conservative);
     }
     unsigned int estimateMaxBlocks() override
     {
