@@ -1138,8 +1138,10 @@ bool AppInitMain(NodeContext& node, interfaces::BlockAndHeaderTipInfo* tip_info)
     const ArgsManager& args = *Assert(node.args);
     const CChainParams& chainparams = Params();
 
-    // Initialize chainwork_db
-    if (!AppInitParameterInteraction(*node.args)) return false;
+    // AppInitParameterInteraction() already ran before AppInitMain() (bitcoind,
+    // the Qt wallet and the unit tests all call it first, see init.h). Running it a
+    // second time here installed the -sandbox syscall filter twice, which aborts
+    // the node ("SetupSyscallSandbox(...) should only be called once").
 
     // Deferred initialization of chainwork_db
     fs::path dataDir = gArgs.GetDataDirNet();

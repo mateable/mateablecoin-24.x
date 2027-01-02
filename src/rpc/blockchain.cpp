@@ -1312,10 +1312,9 @@ RPCHelpMan getblockchaininfo()
                 {RPCResult::Type::BOOL, "automatic_pruning", /*optional=*/true, "whether automatic pruning is enabled (only present if pruning is enabled)"},
                 {RPCResult::Type::NUM, "prune_target_size", /*optional=*/true, "the target size used by pruning (only present if automatic pruning is enabled)"},
                 {RPCResult::Type::STR, "warnings", "any network and blockchain warnings"},
-                {RPCResult::Type::OBJ, "difficulties", "object containing difficulty for each algorithm",
+                {RPCResult::Type::OBJ_DYN, "difficulties", "difficulty for each active algorithm, keyed by algorithm name",
                     {
-                        {RPCResult::Type::STR, "name", "the name of the algorithm."},
-                        {RPCResult::Type::NUM, "difficulty", "the proof-of-work difficulty as a multiple of the minimum difficulty."},
+                        {RPCResult::Type::NUM, "algo", "the proof-of-work difficulty of this algorithm as a multiple of the minimum difficulty."},
                     }},
 
  }},
