@@ -7,6 +7,9 @@
 from test_framework.test_framework import BitcoinTestFramework
 
 from test_framework.util import assert_equal
+from test_framework.segwit_addr import CHARSET, decode_segwit_address, encode_segwit_address
+
+MTBC_HRP = "mtbc"  # chainparams.cpp, main
 
 INVALID_DATA = [
     # BIP 173
@@ -190,10 +193,33 @@ class ValidateAddressMainTest(BitcoinTestFramework):
         assert_equal(res["error_locations"], error_locations)
 
     def test_validateaddress(self):
-        for (addr, error, locs) in INVALID_DATA:
-            self.check_invalid(addr, error, locs)
+        # MateableCoin: the vectors are Bitcoin's (BIP 173/350, "bc" prefix);
+        # MateableCoin mainnet addresses use "mtbc". Bitcoin addresses, valid or not,
+        # must be rejected here.
+        for (addr, _, _) in INVALID_DATA + [(a, None, None) for a, _ in VALID_DATA]:
+            res = self.nodes[0].validateaddress(addr)
+            assert_equal(res["isvalid"], False)
+            assert "error" in res
+
+        # The valid vectors re-encoded with the "mtbc" prefix are valid, with the
+        # same scriptPubKey.
+        mtbc_valid = []
         for (addr, spk) in VALID_DATA:
-            self.check_valid(addr, spk)
+            witver, witprog = decode_segwit_address("bc", addr.lower())
+            mtbc_addr = encode_segwit_address(MTBC_HRP, witver, witprog)
+            if addr.isupper():
+                mtbc_addr = mtbc_addr.upper()
+            self.check_valid(mtbc_addr, spk)
+            mtbc_valid.append((mtbc_addr, witver))
+
+        # One changed character in a MateableCoin address: the checksum fails and
+        # the node points at that character.
+        for (addr, witver) in mtbc_valid:
+            pos = len(addr) - 8
+            charset = CHARSET.upper() if addr.isupper() else CHARSET
+            new_char = next(c for c in charset if c != addr[pos])
+            bad = addr[:pos] + new_char + addr[pos + 1:]
+            self.check_invalid(bad, "Invalid Bech32 checksum" if witver == 0 else "Invalid Bech32m checksum", [pos])
 
     def run_test(self):
         self.test_validateaddress()
