@@ -813,6 +813,10 @@ class CBlock(CBlockHeader):
 
     def solve(self):
         """Find a nonce that meets the target with the block's PoW algorithm (scrypt by default)."""
+        # MateableCoin treats a header with nNonce == 0 as proof-of-stake, so a
+        # PoW block must never use nonce 0 (the node's miner starts at 1 too).
+        if self.nNonce == 0:
+            self.nNonce = 1
         self.rehash()
         target = uint256_from_compact(self.nBits)
         while self.calc_pow_hash() > target:
