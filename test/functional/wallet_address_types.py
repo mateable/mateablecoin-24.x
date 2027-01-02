@@ -263,7 +263,9 @@ class AddressTypeTest(BitcoinTestFramework):
             self.log.info("Sending from node {} ({}) with{} multisig using {}".format(from_node, self.extra_args[from_node], "" if multisig else "out", "default" if address_type is None else address_type))
             old_balances = self.get_balances()
             self.log.debug("Old balances are {}".format(old_balances))
-            to_send = (old_balances[from_node] / (COINBASE_MATURITY + 1)).quantize(Decimal("0.00000001"))
+            # the sends below total to_send * 100; keep that just under the balance.
+            # Bitcoin wrote 101 as COINBASE_MATURITY + 1 (MateableCoin maturity is 20)
+            to_send = (old_balances[from_node] / 101).quantize(Decimal("0.00000001"))
             sends = {}
             addresses = {}
 
