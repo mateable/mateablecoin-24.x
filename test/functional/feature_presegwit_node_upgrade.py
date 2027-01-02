@@ -46,8 +46,12 @@ class SegwitUpgradeTest(BitcoinTestFramework):
         # As directed, the user restarts the node with -reindex
         self.start_node(0, extra_args=["-reindex", "-testactivationheight=segwit@5"])
 
-        # With the segwit consensus rules, the node is able to validate only up to block 4
-        assert_equal(node.getblockcount(), 4)
+        # Bitcoin: with the segwit consensus rules the node validates only up to block 4,
+        # because Bitcoin 24's miner writes a witness commitment (without the witness
+        # nonce) into pre-activation blocks. MateableCoin's miner adds the commitment
+        # only once segwit is active (fIncludeWitness), so blocks 5-8 have none and
+        # stay valid under segwit rules: the node keeps all 8.
+        assert_equal(node.getblockcount(), 8)
 
         # The upgraded node should now have segwit activated
         assert softfork_active(node, "segwit")
