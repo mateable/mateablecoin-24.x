@@ -16,6 +16,7 @@ import copy
 import time
 
 from test_framework.blocktools import (
+    BLOCK_REWARD,
     MAX_FUTURE_BLOCK_TIME,
     create_block,
     create_coinbase,
@@ -98,7 +99,8 @@ class InvalidBlockRequestTest(BitcoinTestFramework):
 
         self.log.info("Test very broken block.")
 
-        block3 = create_block(tip, create_coinbase(height, nValue=100), block_time)
+        # One coin more than the MateableCoin block reward (Bitcoin's test used 100 > 50)
+        block3 = create_block(tip, create_coinbase(height, nValue=BLOCK_REWARD + 1), block_time)
         block_time += 1
         block3.solve()
 
