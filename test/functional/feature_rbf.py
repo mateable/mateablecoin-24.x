@@ -11,7 +11,7 @@ from test_framework.messages import (
     COIN,
     SEQUENCE_FINAL,
 )
-from test_framework.test_framework import BitcoinTestFramework
+from test_framework.test_framework import BitcoinTestFramework, SkipTest
 from test_framework.util import (
     assert_equal,
     assert_raises_rpc_error,
@@ -36,6 +36,9 @@ class ReplaceByFeeTest(BitcoinTestFramework):
             ],
         ]
         self.supports_cli = False
+
+    def skip_test_if_missing_module(self):
+        raise SkipTest("MateableCoin disables replace-by-fee (RBF) by design")
 
     def run_test(self):
         self.wallet = MiniWallet(self.nodes[0])

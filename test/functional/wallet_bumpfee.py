@@ -25,7 +25,7 @@ from test_framework.blocktools import (
 from test_framework.messages import (
     MAX_BIP125_RBF_SEQUENCE,
 )
-from test_framework.test_framework import BitcoinTestFramework
+from test_framework.test_framework import BitcoinTestFramework, SkipTest
 from test_framework.util import (
     assert_equal,
     assert_greater_than,
@@ -57,6 +57,7 @@ class BumpFeeTest(BitcoinTestFramework):
         ] for i in range(self.num_nodes)]
 
     def skip_test_if_missing_module(self):
+        raise SkipTest("bumpfee needs replace-by-fee, which MateableCoin disables by design")
         self.skip_if_no_wallet()
 
     def clear_mempool(self):

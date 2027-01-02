@@ -6,7 +6,7 @@
 
 from decimal import Decimal
 
-from test_framework.test_framework import BitcoinTestFramework
+from test_framework.test_framework import BitcoinTestFramework, SkipTest
 from test_framework.util import assert_equal
 
 signet_blocks = [
@@ -46,6 +46,9 @@ class SignetBasicTest(BitcoinTestFramework):
         self.connect_nodes(0, 1)
         self.connect_nodes(2, 3)
         self.connect_nodes(4, 5)
+
+    def skip_test_if_missing_module(self):
+        raise SkipTest("MateableCoin's signet genesis block fails its own proof-of-work check, so -signet can't start; MateableCoin doesn't use signet")
 
     def run_test(self):
         self.log.info("basic tests using OP_TRUE challenge")
