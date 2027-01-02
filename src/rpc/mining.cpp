@@ -467,12 +467,12 @@ static RPCHelpMan getmininginfo()
                                 {RPCResult::Type::NUM, "proof-of-work", "the difficulty of the last PoW block"},
                                 {RPCResult::Type::NUM, "proof-of-stake", "the difficulty of the next PoS block"},
                             }},
-                        {RPCResult::Type::OBJ, "difficulties", "The current difficulty for each PoW algorithm",
+                        {RPCResult::Type::OBJ_DYN, "difficulties", "The current difficulty for each PoW algorithm",
                             {
                                 {RPCResult::Type::NUM, "algo_name", "the difficulty for this algorithm"},
                             }},
                         {RPCResult::Type::NUM, "networkhashps", "The network hashes per second"},
-                        {RPCResult::Type::OBJ, "networkhashesps", "The network hashes per second for each PoW algorithm",
+                        {RPCResult::Type::OBJ_DYN, "networkhashesps", "The network hashes per second for each PoW algorithm",
                             {
                                 {RPCResult::Type::NUM, "algo_name", "the network hashes per second for this algorithm"},
                             }},
