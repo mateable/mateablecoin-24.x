@@ -8,6 +8,7 @@ import struct
 import time
 
 from test_framework.blocktools import (
+    BLOCK_REWARD,
     create_block,
     create_coinbase,
     create_tx_with_script,
@@ -110,6 +111,9 @@ class FullBlockTest(BitcoinTestFramework):
         # Create a new block
         b_dup_cb = self.next_block('dup_cb')
         b_dup_cb.vtx[0].vin[0].scriptSig = DUPLICATE_COINBASE_SCRIPT_SIG
+        # MateableCoin pays the premine at height 1; claim only the normal block
+        # reward so this coinbase is identical to the one duplicated at height 120.
+        b_dup_cb.vtx[0].vout[0].nValue = BLOCK_REWARD * COIN
         b_dup_cb.vtx[0].rehash()
         duplicate_tx = b_dup_cb.vtx[0]
         b_dup_cb = self.update_block('dup_cb', [])
@@ -299,7 +303,9 @@ class FullBlockTest(BitcoinTestFramework):
         #                      \-> b3 (1) -> b4 (2)
         self.log.info("Reject a block spending an immature coinbase.")
         self.move_tip(15)
-        b20 = self.next_block(20, spend=out[7])
+        # MateableCoin regtest coins mature after 20 blocks, not 100, so out[7] is
+        # already mature here; spend b15's own coinbase (1 block deep) instead.
+        b20 = self.next_block(20, spend=self.blocks[15].vtx[0])
         self.send_blocks([b20], success=False, reject_reason='bad-txns-premature-spend-of-coinbase', reconnect=True)
 
         # Attempt to spend a coinbase at depth too low (on a fork this time)
@@ -312,7 +318,8 @@ class FullBlockTest(BitcoinTestFramework):
         b21 = self.next_block(21, spend=out[6])
         self.send_blocks([b21], False)
 
-        b22 = self.next_block(22, spend=out[5])
+        # As above: spend b21's own coinbase (1 block deep), out[5] is mature here.
+        b22 = self.next_block(22, spend=self.blocks[21].vtx[0])
         self.send_blocks([b22], success=False, reject_reason='bad-txns-premature-spend-of-coinbase', reconnect=True)
 
         # Create a block on either side of MAX_BLOCK_WEIGHT and make sure its accepted/rejected
@@ -642,7 +649,9 @@ class FullBlockTest(BitcoinTestFramework):
         self.move_tip(44)
         b47 = self.next_block(47)
         target = uint256_from_compact(b47.nBits)
-        while b47.sha256 <= target:
+        # MateableCoin checks proof of work with the algorithm's PoW hash (scrypt
+        # here), not the sha256d block hash, so make that one too high.
+        while b47.calc_pow_hash() <= target:
             # Rehash nonces until an invalid too-high-hash block is found.
             b47.nNonce += 1
             b47.rehash()
@@ -816,7 +825,8 @@ class FullBlockTest(BitcoinTestFramework):
         self.log.info("Reject a block with a transaction with outputs > inputs")
         self.move_tip(57)
         b59 = self.next_block(59)
-        tx = self.create_and_sign_transaction(out[17], 51 * COIN)
+        # one satoshi more than the coinbase holds (Bitcoin's test used 51 coins vs a 50-coin reward)
+        tx = self.create_and_sign_transaction(out[17], out[17].vout[0].nValue + 1)
         b59 = self.update_block(59, [tx])
         self.send_blocks([b59], success=False, reject_reason='bad-txns-in-belowout', reconnect=True)
 
@@ -842,8 +852,13 @@ class FullBlockTest(BitcoinTestFramework):
         b61.vtx[0].rehash()
         b61 = self.update_block(61, [])
         assert_equal(duplicate_tx.serialize(), b61.vtx[0].serialize())
-        # BIP30 is always checked on regtest, regardless of the BIP34 activation height
-        self.send_blocks([b61], success=False, reject_reason='bad-txns-BIP30', reconnect=True)
+        # MateableCoin (commit dcfeebf27, 2022) only applies the BIP30 check to block
+        # templates and to blocks at height >= 1,983,702 (BIP34_IMPLIES_BIP30_LIMIT);
+        # mainnet is far above that. On this short regtest chain only BIP34 prevents
+        # duplicate coinbases, and this test turns BIP34 off for block 1 on purpose,
+        # so the node would accept b61. Don't send it; the "allow duplicate if spent"
+        # case below still applies.
+        self.log.info("Skipping: BIP30 below height 1,983,702 is not checked in MateableCoin")
 
         # Test BIP30 (allow duplicate if spent)
         #
