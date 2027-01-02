@@ -220,8 +220,11 @@ class CreateSumTooLarge(BadTxTemplate):
 
 
 class InvalidOPIFConstruction(BadTxTemplate):
-    reject_reason = "mandatory-script-verify-flag-failed (Invalid OP_IF construction)"
-    expect_disconnect = True
+    # MateableCoin 24.1.2 (CVE-2025-46598, upstream #33050): mempool script
+    # failures are no longer re-checked with consensus-only flags, so they are all
+    # reported as non-mandatory and the peer is not disconnected
+    reject_reason = "non-mandatory-script-verify-flag (Invalid OP_IF construction)"
+    expect_disconnect = False
     valid_in_block = True
 
     def get_tx(self):
@@ -255,7 +258,9 @@ def getDisabledOpcodeTemplate(opcode):
 
     return type('DisabledOpcode_' + str(opcode), (BadTxTemplate,), {
         'reject_reason': "disabled opcode",
-        'expect_disconnect': True,
+        # MateableCoin 24.1.2 (CVE-2025-46598, upstream #33050): a script failure in
+        # the mempool is treated as non-standard, so the peer is not disconnected
+        'expect_disconnect': False,
         'get_tx': get_tx,
         'valid_in_block' : True
         })
