@@ -37,7 +37,11 @@ MAX_BLOOM_FILTER_SIZE = 36000
 MAX_BLOOM_HASH_FUNCS = 50
 
 COIN = 100000000  # 1 btc in satoshis
-MAX_MONEY = 21000000 * COIN
+MAX_MONEY = 1000000000 * COIN  # MateableCoin: consensus/amount.h
+
+# MateableCoin multi-algo version bits (multialgo.h)
+BLOCK_VERSION_ALGO = 15 << 8
+BLOCK_VERSION_SCRYPT = 0 << 8
 
 MAX_BIP125_RBF_SEQUENCE = 0xfffffffd  # Sequence number that is rbf-opt-in (BIP 125) and csv-opt-out (BIP 68)
 SEQUENCE_FINAL = 0xffffffff  # Sequence number that disables nLockTime if set for every input of a tx
@@ -627,7 +631,7 @@ class CTransaction:
     def is_valid(self):
         self.calc_sha256()
         for tout in self.vout:
-            if tout.nValue < 0 or tout.nValue > 21000000 * COIN:
+            if tout.nValue < 0 or tout.nValue > MAX_MONEY:
                 return False
         return True
 
@@ -644,6 +648,12 @@ class CTransaction:
     def __repr__(self):
         return "CTransaction(nVersion=%i vin=%s vout=%s wit=%s nLockTime=%i)" \
             % (self.nVersion, repr(self.vin), repr(self.vout), repr(self.wit), self.nLockTime)
+
+
+def is_coinstake(tx):
+    """MateableCoin CTransaction::IsCoinStake: real input, 2+ outputs, first output empty."""
+    return (len(tx.vin) > 0 and not (tx.vin[0].prevout.hash == 0 and tx.vin[0].prevout.n == 0xffffffff)
+            and len(tx.vout) >= 2 and tx.vout[0].nValue == 0 and len(tx.vout[0].scriptPubKey) == 0)
 
 
 class CBlockHeader:
@@ -711,6 +721,19 @@ class CBlockHeader:
         self.calc_sha256()
         return self.sha256
 
+    def calc_pow_hash(self):
+        """MateableCoin proof-of-work hash (CBlockHeader::GetPoWHash), as an integer.
+
+        The block hash (sha256) stays double-SHA256 like Bitcoin; only the PoW check
+        uses the algorithm picked by the version bits. The framework can only mine
+        scrypt blocks (algo 0, the default); the other algorithms need their own
+        hash code."""
+        algo = self.nVersion & BLOCK_VERSION_ALGO
+        if algo != BLOCK_VERSION_SCRYPT:
+            raise NotImplementedError(f"PoW algo bits 0x{algo:x} not supported by the test framework (scrypt only)")
+        header = self.serialize()[:80]
+        return uint256_from_str(hashlib.scrypt(header, salt=header, n=1024, r=1, p=1, dklen=32))
+
     def __repr__(self):
         return "CBlockHeader(nVersion=%i hashPrevBlock=%064x hashMerkleRoot=%064x nTime=%s nBits=%08x nNonce=%08x)" \
             % (self.nVersion, self.hashPrevBlock, self.hashMerkleRoot,
@@ -720,15 +743,21 @@ BLOCK_HEADER_SIZE = len(CBlockHeader().serialize())
 assert_equal(BLOCK_HEADER_SIZE, 80)
 
 class CBlock(CBlockHeader):
-    __slots__ = ("vtx",)
+    __slots__ = ("vtx", "vchBlockSig")
 
     def __init__(self, header=None):
         super().__init__(header)
         self.vtx = []
+        self.vchBlockSig = b""
+
+    def is_proof_of_stake(self):
+        """MateableCoin: a block is proof of stake when its second transaction is a coinstake."""
+        return len(self.vtx) > 1 and is_coinstake(self.vtx[1])
 
     def deserialize(self, f):
         super().deserialize(f)
         self.vtx = deser_vector(f, CTransaction)
+        self.vchBlockSig = deser_string(f) if self.is_proof_of_stake() else b""
 
     def serialize(self, with_witness=True):
         r = b""
@@ -737,6 +766,8 @@ class CBlock(CBlockHeader):
             r += ser_vector(self.vtx, "serialize_with_witness")
         else:
             r += ser_vector(self.vtx, "serialize_without_witness")
+        if self.is_proof_of_stake():
+            r += ser_string(self.vchBlockSig)
         return r
 
     # Calculate the merkle root given a vector of transaction hashes
@@ -771,7 +802,7 @@ class CBlock(CBlockHeader):
     def is_valid(self):
         self.calc_sha256()
         target = uint256_from_compact(self.nBits)
-        if self.sha256 > target:
+        if not self.is_proof_of_stake() and self.calc_pow_hash() > target:
             return False
         for tx in self.vtx:
             if not tx.is_valid():
@@ -781,9 +812,10 @@ class CBlock(CBlockHeader):
         return True
 
     def solve(self):
+        """Find a nonce that meets the target with the block's PoW algorithm (scrypt by default)."""
         self.rehash()
         target = uint256_from_compact(self.nBits)
-        while self.sha256 > target:
+        while self.calc_pow_hash() > target:
             self.nNonce += 1
             self.rehash()
 

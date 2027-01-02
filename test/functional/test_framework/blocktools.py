@@ -49,12 +49,13 @@ MAX_BLOCK_SIGOPS = 20000
 MAX_BLOCK_SIGOPS_WEIGHT = MAX_BLOCK_SIGOPS * WITNESS_SCALE_FACTOR
 
 # Genesis block time (regtest)
-TIME_GENESIS_BLOCK = 1296688602
+TIME_GENESIS_BLOCK = 1703187494
 
 MAX_FUTURE_BLOCK_TIME = 2 * 60 * 60
 
 # Coinbase transaction outputs can only be spent after this number of new blocks (network rule)
-COINBASE_MATURITY = 100
+# MateableCoin regtest: consensus.nCoinbaseMaturity = 20
+COINBASE_MATURITY = 20
 
 # From BIP141
 WITNESS_COMMITMENT_HEADER = b"\xaa\x21\xa9\xed"
@@ -120,7 +121,35 @@ def script_BIP34_coinbase_height(height):
     return CScript([CScriptNum(height)])
 
 
-def create_coinbase(height, pubkey=None, extra_output_script=None, fees=0, nValue=50):
+# MateableCoin block reward schedule (validation.cpp GetBlockSubsidy). It is the
+# same on every network, regtest included: block 1 pays the premine.
+SUBSIDY_SCHEDULE = [
+    (199999, 214 * COIN),
+    (399999, 107 * COIN),
+    (599999, 5350000000),     # 53.5
+    (799999, 2675000000),     # 26.75
+    (999999, 1337500000),     # 13.375
+    (1999999, 668750000),     # 6.6875
+    (3999999, 334375000),     # 3.34375
+    (4599999, 1 * COIN),
+    (5599999, 3 * COIN),
+    (6599999, 6 * COIN),
+    (7599999, 3 * COIN),
+]
+PREMINE = 100000000 * COIN
+
+
+def get_block_subsidy(height):
+    """Block reward in satoshis at this height (no fees)."""
+    if height == 1:
+        return PREMINE
+    for last_height, amount in SUBSIDY_SCHEDULE:
+        if height <= last_height:
+            return amount
+    return 1 * COIN
+
+
+def create_coinbase(height, pubkey=None, extra_output_script=None, fees=0, nValue=None):
     """Create a coinbase transaction.
 
     If pubkey is passed in, the coinbase output will be a P2PK output;
@@ -131,11 +160,10 @@ def create_coinbase(height, pubkey=None, extra_output_script=None, fees=0, nValu
     coinbase = CTransaction()
     coinbase.vin.append(CTxIn(COutPoint(0, 0xffffffff), script_BIP34_coinbase_height(height), SEQUENCE_FINAL))
     coinbaseoutput = CTxOut()
-    coinbaseoutput.nValue = nValue * COIN
-    if nValue == 50:
-        halvings = int(height / 150)  # regtest
-        coinbaseoutput.nValue >>= halvings
-        coinbaseoutput.nValue += fees
+    if nValue is None:
+        coinbaseoutput.nValue = get_block_subsidy(height) + fees
+    else:
+        coinbaseoutput.nValue = int(nValue * COIN)
     if pubkey is not None:
         coinbaseoutput.scriptPubKey = key_to_p2pk_script(pubkey)
     else:
