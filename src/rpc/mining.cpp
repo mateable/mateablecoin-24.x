@@ -1251,7 +1251,10 @@ static RPCHelpMan setstaking()
                     {"status", RPCArg::Type::BOOL, RPCArg::Optional::NO, "The status of staking thread."}
                 },
                 RPCResult{
-                    RPCResult::Type::BOOL, "", "Staking status"},
+                    RPCResult::Type::OBJ, "", "",
+                    {
+                        {RPCResult::Type::BOOL, "staking status", "Whether staking was requested on (true) or off (false)"},
+                    }},
                 RPCExamples{
                     HelpExampleCli("setstaking", "\"true\"") +
                     HelpExampleRpc("setstaking", "\"true\"")
