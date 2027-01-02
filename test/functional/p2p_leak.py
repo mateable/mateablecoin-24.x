@@ -120,17 +120,20 @@ class P2PLeakTest(BitcoinTestFramework):
 
         # Pre-wtxidRelay peer that sends a version but not a verack and does not support feature negotiation
         # messages which start at nVersion == 70016
+        # MateableCoin: 70015 is below MIN_PEER_PROTO_VERSION (70017), so the node
+        # disconnects this peer as obsolete instead of answering; it must still not
+        # send it any feature negotiation messages.
         pre_wtxidrelay_peer = self.nodes[0].add_p2p_connection(NoVerackIdlePeer(), send_version=False, wait_for_verack=False)
-        pre_wtxidrelay_peer.send_message(self.create_old_version(70015))
+        with self.nodes[0].assert_debug_log(["using obsolete version 70015; disconnecting"]):
+            pre_wtxidrelay_peer.send_message(self.create_old_version(70015))
+            pre_wtxidrelay_peer.wait_for_disconnect()
 
         # Wait until the peer gets the verack in response to the version. Though, don't wait for the node to receive the
         # verack, since the peer never sent one
         no_verack_idle_peer.wait_for_verack()
-        pre_wtxidrelay_peer.wait_for_verack()
 
         no_version_idle_peer.wait_until(lambda: no_version_idle_peer.ever_connected)
         no_verack_idle_peer.wait_until(lambda: no_verack_idle_peer.version_received)
-        pre_wtxidrelay_peer.wait_until(lambda: pre_wtxidrelay_peer.version_received)
 
         # Mine a block and make sure that it's not sent to the connected peers
         self.generate(self.nodes[0], nblocks=1)

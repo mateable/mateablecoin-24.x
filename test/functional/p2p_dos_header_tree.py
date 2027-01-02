@@ -12,12 +12,18 @@ from test_framework.p2p import (
     P2PInterface,
     msg_headers,
 )
-from test_framework.test_framework import BitcoinTestFramework
+from test_framework.test_framework import (
+    BitcoinTestFramework,
+    SkipTest,
+)
 
 import os
 
 
 class RejectLowDifficultyHeadersTest(BitcoinTestFramework):
+    def skip_test_if_missing_module(self):
+        raise SkipTest("feeds Bitcoin testnet3's real block headers up to its first checkpoint; MateableCoin has no such chain data")
+
     def set_test_params(self):
         self.setup_clean_chain = True
         self.chain = 'testnet3'  # Use testnet chain because it has an early checkpoint
