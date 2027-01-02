@@ -102,7 +102,10 @@ class BitcoinTestFramework(metaclass=BitcoinTestMetaClass):
         self.supports_cli = True
         self.bind_to_localhost_only = True
         self.parse_args()
-        self.disable_syscall_sandbox = self.options.nosandbox or self.options.valgrind
+        # MateableCoin: the experimental -sandbox (removed upstream in Bitcoin Core 26)
+        # does not allow every syscall MateableCoin's own threads use, so it is off
+        # unless a test run asks for it with --sandbox.
+        self.disable_syscall_sandbox = self.options.nosandbox or self.options.valgrind or not self.options.sandbox
         self.default_wallet_name = "default_wallet" if self.options.descriptors else ""
         self.wallet_data_filename = "wallet.dat"
         # Optional list of wallet names that can be set in set_test_params to
@@ -162,7 +165,9 @@ class BitcoinTestFramework(metaclass=BitcoinTestMetaClass):
         parser.add_argument("--nocleanup", dest="nocleanup", default=False, action="store_true",
                             help="Leave bitcoinds and test.* datadir on exit or error")
         parser.add_argument("--nosandbox", dest="nosandbox", default=False, action="store_true",
-                            help="Don't use the syscall sandbox")
+                            help="Don't use the syscall sandbox (the default for MateableCoin)")
+        parser.add_argument("--sandbox", dest="sandbox", default=False, action="store_true",
+                            help="Run nodes with the experimental syscall sandbox (-sandbox=log-and-abort)")
         parser.add_argument("--noshutdown", dest="noshutdown", default=False, action="store_true",
                             help="Don't stop bitcoinds after the test execution")
         parser.add_argument("--cachedir", dest="cachedir", default=os.path.abspath(os.path.dirname(os.path.realpath(__file__)) + "/../../cache"),
@@ -812,7 +817,7 @@ class BitcoinTestFramework(metaclass=BitcoinTestMetaClass):
 
             os.rmdir(cache_path('wallets'))  # Remove empty wallets dir
             for entry in os.listdir(cache_path()):
-                if entry not in ['chainstate', 'blocks', 'indexes']:  # Only indexes, chainstate and blocks folders
+                if entry not in ['chainstate', 'blocks', 'indexes', 'chainworkdb2']:  # Only indexes, chainstate, blocks and MateableCoin's block-work cache folders
                     os.remove(cache_path(entry))
 
         for i in range(self.num_nodes):
