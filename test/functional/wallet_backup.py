@@ -35,7 +35,7 @@ import os
 from random import randint
 import shutil
 
-from test_framework.blocktools import COINBASE_MATURITY
+from test_framework.blocktools import BLOCK_REWARD, COINBASE_MATURITY, burn_premine
 from test_framework.test_framework import BitcoinTestFramework
 from test_framework.util import (
     assert_equal,
@@ -144,14 +144,16 @@ class WalletBackupTest(BitcoinTestFramework):
 
     def run_test(self):
         self.log.info("Generating initial blockchain")
+        # MateableCoin: block 1 is the premine; send it to an unspendable output
+        burn_premine(self, self.nodes[0], sync_fun=self.sync_all)
         self.generate(self.nodes[0], 1)
         self.generate(self.nodes[1], 1)
         self.generate(self.nodes[2], 1)
         self.generate(self.nodes[3], COINBASE_MATURITY)
 
-        assert_equal(self.nodes[0].getbalance(), 50)
-        assert_equal(self.nodes[1].getbalance(), 50)
-        assert_equal(self.nodes[2].getbalance(), 50)
+        assert_equal(self.nodes[0].getbalance(), BLOCK_REWARD)
+        assert_equal(self.nodes[1].getbalance(), BLOCK_REWARD)
+        assert_equal(self.nodes[2].getbalance(), BLOCK_REWARD)
         assert_equal(self.nodes[3].getbalance(), 0)
 
         self.log.info("Creating transactions")
@@ -183,9 +185,11 @@ class WalletBackupTest(BitcoinTestFramework):
         balance3 = self.nodes[3].getbalance()
         total = balance0 + balance1 + balance2 + balance3
 
-        # At this point, there are 214 blocks (103 for setup, then 10 rounds, then 101.)
-        # 114 are mature, so the sum of all wallets should be 114 * 50 = 5700.
-        assert_equal(total, 5700)
+        # Every mature block reward (with the fees of the rounds, which are all in
+        # mature blocks) is in one of the wallets. Block 1 (premine) was burned, so
+        # the mature blocks are 2 .. height - COINBASE_MATURITY.
+        mature_blocks = self.nodes[0].getblockcount() - COINBASE_MATURITY - 1
+        assert_equal(total, mature_blocks * BLOCK_REWARD)
 
         ##
         # Test restoring spender wallets from backups
