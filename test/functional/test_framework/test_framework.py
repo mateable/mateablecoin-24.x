@@ -799,10 +799,15 @@ class BitcoinTestFramework(metaclass=BitcoinTestMetaClass):
             # see the tip age check in IsInitialBlockDownload().
             gen_addresses = [k.address for k in TestNode.PRIV_KEYS][:3] + [create_deterministic_address_bcrt1_p2tr_op_true()[0]]
             assert_equal(len(gen_addresses), 4)
+            # MateableCoin: block 1 pays the 100,000,000 premine (same schedule as
+            # mainnet). Send it to an unspendable OP_RETURN output so no test wallet
+            # holds it; the chain stays 199 blocks long, so the first address gets
+            # one block less.
+            self.generatetodescriptor(cache_node, 1, "raw(6a)")
             for i in range(8):
                 self.generatetoaddress(
                     cache_node,
-                    nblocks=25 if i != 7 else 24,
+                    nblocks=24 if i in (0, 7) else 25,
                     address=gen_addresses[i % len(gen_addresses)],
                 )
 
