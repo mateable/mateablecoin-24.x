@@ -605,7 +605,7 @@ class BitcoinTestFramework(metaclass=BitcoinTestMetaClass):
             def get_peer_ids(from_connection, node_num):
                 result = []
                 for peer in from_connection.getpeerinfo():
-                    if "testnode{}".format(node_num) in peer['subver']:
+                    if "(testnode{})".format(node_num) in peer["subver"]:  # brackets: testnode1 must not match testnode10
                         result.append(peer['id'])
                 return result
 
