@@ -113,6 +113,7 @@ class MiniWallet:
         if not hasattr(self, "_coinbase_cache"):
             self._coinbase_cache = {}
         tip = self._test_node.getblockcount()
+        self._rescan_height = tip
         txids = set()
         for h in range(max(1, tip - COINBASE_MATURITY + 2), tip + 1):
             blockhash = self._test_node.getblockhash(h)
@@ -208,7 +209,11 @@ class MiniWallet:
         """
         self._utxos = sorted(self._utxos, key=lambda k: (k['value'], -k['height']))  # Put the largest utxo last
         # skip coinbases that can't be spent in the next block (as Bitcoin Core v25+)
-        blocks_height = self._test_node.getblockcount()
+        try:
+            blocks_height = self._test_node.getblockcount()
+        except Exception:
+            # the wallet's node may be stopped (e.g. mempool_persist); use the last rescan
+            blocks_height = getattr(self, "_rescan_height", 0)
         mature_coins = list(filter(lambda utxo: not utxo['coinbase'] or COINBASE_MATURITY - 1 <= blocks_height - utxo['height'], self._utxos))
         if txid:
             utxo_filter: Any = filter(lambda utxo: txid == utxo['txid'], self._utxos)
