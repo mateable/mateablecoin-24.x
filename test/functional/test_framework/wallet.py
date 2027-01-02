@@ -20,6 +20,7 @@ from test_framework.address import (
     key_to_p2wpkh,
     output_key_to_p2tr,
 )
+from test_framework.blocktools import COINBASE_MATURITY
 from test_framework.descriptors import descsum_create
 from test_framework.key import (
     ECKey,
@@ -101,8 +102,24 @@ class MiniWallet:
             self._address, self._internal_key = create_deterministic_address_bcrt1_p2tr_op_true()
             self._scriptPubKey = bytes.fromhex(self._test_node.validateaddress(self._address)['scriptPubKey'])
 
-    def _create_utxo(self, *, txid, vout, value, height):
-        return {"txid": txid, "vout": vout, "value": value, "height": height}
+    def _create_utxo(self, *, txid, vout, value, height, coinbase=False):
+        return {"txid": txid, "vout": vout, "value": value, "height": height, "coinbase": coinbase}
+
+    def _recent_coinbase_txids(self):
+        """MateableCoin: coinbase txids of the blocks whose coinbase can still be
+        immature. scantxoutset has no coinbase flag in this version, and without
+        Bitcoin's halving a new coinbase that carries fees is the largest coin, so
+        get_utxo must know which coins are immature coinbases."""
+        if not hasattr(self, "_coinbase_cache"):
+            self._coinbase_cache = {}
+        tip = self._test_node.getblockcount()
+        txids = set()
+        for h in range(max(1, tip - COINBASE_MATURITY + 2), tip + 1):
+            blockhash = self._test_node.getblockhash(h)
+            if blockhash not in self._coinbase_cache:
+                self._coinbase_cache[blockhash] = self._test_node.getblock(blockhash)["tx"][0]
+            txids.add(self._coinbase_cache[blockhash])
+        return txids
 
     def _bulk_tx(self, tx, target_weight):
         """Pad a transaction with extra outputs until it reaches a target weight (or higher).
@@ -124,8 +141,9 @@ class MiniWallet:
         self._utxos = []
         res = self._test_node.scantxoutset(action="start", scanobjects=[self.get_descriptor()])
         assert_equal(True, res['success'])
+        recent_coinbases = self._recent_coinbase_txids()
         for utxo in res['unspents']:
-            self._utxos.append(self._create_utxo(txid=utxo["txid"], vout=utxo["vout"], value=utxo["amount"], height=utxo["height"]))
+            self._utxos.append(self._create_utxo(txid=utxo["txid"], vout=utxo["vout"], value=utxo["amount"], height=utxo["height"], coinbase=utxo["txid"] in recent_coinbases))
 
     def scan_tx(self, tx):
         """Scan the tx and adjust the internal list of owned utxos"""
@@ -189,10 +207,13 @@ class MiniWallet:
         txid: get the first utxo we find from a specific transaction
         """
         self._utxos = sorted(self._utxos, key=lambda k: (k['value'], -k['height']))  # Put the largest utxo last
+        # skip coinbases that can't be spent in the next block (as Bitcoin Core v25+)
+        blocks_height = self._test_node.getblockcount()
+        mature_coins = list(filter(lambda utxo: not utxo['coinbase'] or COINBASE_MATURITY - 1 <= blocks_height - utxo['height'], self._utxos))
         if txid:
             utxo_filter: Any = filter(lambda utxo: txid == utxo['txid'], self._utxos)
         else:
-            utxo_filter = reversed(self._utxos)  # By default the largest utxo
+            utxo_filter = reversed(mature_coins)  # By default the largest utxo
         if vout is not None:
             utxo_filter = filter(lambda utxo: vout == utxo['vout'], utxo_filter)
         index = self._utxos.index(next(utxo_filter))
