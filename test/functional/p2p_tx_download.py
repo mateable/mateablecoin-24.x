@@ -6,6 +6,7 @@
 Test transaction download behavior
 """
 
+from test_framework.blocktools import BLOCK_REWARD
 from test_framework.messages import (
     CInv,
     MSG_TX,
@@ -89,11 +90,11 @@ class TxDownloadTest(BitcoinTestFramework):
     def test_inv_block(self):
         self.log.info("Generate a transaction on node 0")
         tx = self.nodes[0].createrawtransaction(
-            inputs=[{  # coinbase
-                "txid": self.nodes[0].getblock(self.nodes[0].getblockhash(1))['tx'][0],
+            inputs=[{  # coinbase (MateableCoin: block 1 of the cached chain is the burned premine; use block 2)
+                "txid": self.nodes[0].getblock(self.nodes[0].getblockhash(2))['tx'][0],
                 "vout": 0
             }],
-            outputs={ADDRESS_BCRT1_UNSPENDABLE: 50 - 0.00025},
+            outputs={ADDRESS_BCRT1_UNSPENDABLE: BLOCK_REWARD - 0.00025},
         )
         tx = self.nodes[0].signrawtransactionwithkey(
             hexstring=tx,
