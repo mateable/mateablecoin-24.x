@@ -31,7 +31,6 @@ Start three nodes:
 """
 
 from test_framework.blocktools import (
-    COINBASE_MATURITY,
     create_block,
     create_coinbase,
 )
@@ -116,6 +115,10 @@ class AssumeValidTest(BitcoinTestFramework):
             self.block_time += 1
             height += 1
 
+        # Nodes without assumevalid stop just below the bad block (height 102). Bitcoin
+        # wrote this as COINBASE_MATURITY + 1, which is 101 only when maturity is 100.
+        self.last_valid_height = height - 1
+
         # Create a transaction spending the coinbase output with an invalid (null) signature
         tx = CTransaction()
         tx.vin.append(CTxIn(COutPoint(self.block1.vtx[0].sha256, 0), scriptSig=b""))
@@ -158,8 +161,8 @@ class AssumeValidTest(BitcoinTestFramework):
 
         # Send blocks to node0. Block 102 will be rejected.
         self.send_blocks_until_disconnected(p2p0)
-        self.wait_until(lambda: self.nodes[0].getblockcount() >= COINBASE_MATURITY + 1)
-        assert_equal(self.nodes[0].getblockcount(), COINBASE_MATURITY + 1)
+        self.wait_until(lambda: self.nodes[0].getblockcount() >= self.last_valid_height)
+        assert_equal(self.nodes[0].getblockcount(), self.last_valid_height)
 
         # Send all blocks to node1. All blocks will be accepted.
         for i in range(2202):
@@ -170,8 +173,8 @@ class AssumeValidTest(BitcoinTestFramework):
 
         # Send blocks to node2. Block 102 will be rejected.
         self.send_blocks_until_disconnected(p2p2)
-        self.wait_until(lambda: self.nodes[2].getblockcount() >= COINBASE_MATURITY + 1)
-        assert_equal(self.nodes[2].getblockcount(), COINBASE_MATURITY + 1)
+        self.wait_until(lambda: self.nodes[2].getblockcount() >= self.last_valid_height)
+        assert_equal(self.nodes[2].getblockcount(), self.last_valid_height)
 
 
 if __name__ == '__main__':
